@@ -475,6 +475,7 @@ codes. The key is named `event_type` because that is what Home Assistant's event
 
 A summary omits `curve` and retains the same `client_shot_id` and all other fields. Size estimates and
 retention are in §8.
+[JSON Schema and reference shots](schema/README.md)
 
 `complete` describes how much of the brew the recorder captured. Use `completion_reason` to describe why the
 brew stopped and `yield_settled` to describe the cup reading. A manual stop can have `complete: true`. Lifting
@@ -793,8 +794,9 @@ still awaits Gen 2 values for the water-tank error bits). The schema below is bu
   `controller_fw` string so a report is useful. It never guesses a value.
 * **Raw values stay raw.** `flow_raw` and `pump_raw` are published without a unit, so a later calibration adds new
   keys instead of changing the meaning of old ones.
-* **Machine-readable definitions.** Phase 0 adds JSON Schema files and example payloads under `docs/schema/`,
-  generated from simulator scenarios, so that other projects can test against them without a machine.
+* **Machine-readable definitions.** The [shot schema and synthetic reference records](schema/README.md) under
+  `docs/schema/` let consumers check the record without a machine. Compare simulator output with these
+  definitions when implementing the feed.
 
 ## 12. Phases
 

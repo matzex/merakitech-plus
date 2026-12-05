@@ -12,7 +12,8 @@ All notable changes to Meraki+. Details (with evidence, frames and test figures)
 ### Documentation
 
 - [Integration design](docs/integrations.md#510-records-across-files-mqtt-and-https) proposes a shared JSON
-  format for shot and recipe records, recording quality, tasting and local history.
+  format for shot and recipe records, recording quality, tasting and local history. Includes a
+  [shot schema and reference records](docs/schema/README.md).
 
 ## [6.26] — 2026-12-03
 **Results that stay, CoffeeSense tags with the bean on HOME, and updates from the machine's own screen.**
