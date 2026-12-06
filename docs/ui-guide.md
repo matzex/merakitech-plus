@@ -396,6 +396,10 @@ Background, evidence and decisions: [water-dosing-compat.md](water-dosing-compat
 * **HOME:** the water icon's target reads *MAN.* when the next start is manual; the hold sub-line *HOLD · HOT WATER ·
   MANUAL*; while running *MANUAL · RUNS UNTIL STOP*, no target mark, the ring fills over 300 g; STOP WATER as always.
   **No time limit and no display-side weight stop** (maintainer decision 2; the stock UI has none either).
+* **Manual water weight:** put the cup on the brew scale before starting. If the controller still reports its
+  weight during the pour, HOME subtracts the last recent idle reading from the live weight, curve and result.
+  If the controller zeroes the scale at or just after the start, HOME uses that zero. The live RAW GRAPH retains the
+  controller readings, and AUTO continues to dose using the controller's own scale.
 * **Scale fault while AUTO runs:** on the rising edge, a pending water start is dropped and — if the controller still
   reports word 16 ≠ 0 — word 16 = 0 is sent once with the toast *SCALE FAULT · WATER STOPPED* (stock `hotWaterUpdate`
   0x115B80..0x115BD8). The controller clears word 16 itself on the same bits, so usually nothing has to be sent.

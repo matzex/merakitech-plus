@@ -3387,6 +3387,41 @@ static Cond cf_p,cf_w,cf_m; static int cf_ph=-1, g_lsrc=39;
 #define G_REANCHOR_MS 1500
 static int g_prim=0;
 static struct { int resets,reanchors; ms_t t0; } gr={0,0,-100000};
+/* Some controllers report gross weight during manual water. Use a recent idle cup reading
+ * as the display origin unless the controller already zeroed the scale or does so at start. */
+#define WATER_IDLE_MAX_MS 500
+#define WATER_TARE_MIN10 20
+#define WATER_TARE_NEAR10 150
+static struct { int active,man,idle10,offset10,last10; ms_t idle_at,start; } water_net={.idle_at=-1};
+static int water_near_tare(int weight10,int idle10){
+    return abs(weight10)<=WATER_TARE_NEAR10&&abs(weight10)*2<abs(idle10);
+}
+static void water_net_step(ms_t now,int phase){
+    if(phase==PH_OFFLINE) return;
+    int weight10=(int16_t)reg[39];
+    if(phase!=PH_WATER){
+        water_net.active=0;
+        if(phase==PH_READY||phase==PH_HEAT){
+            if(reg_seen[39]&&!reg[16]&&!reg[19]){ water_net.idle10=weight10; water_net.idle_at=now; }
+        } else water_net.idle_at=-1;
+        return;
+    }
+    if(!water_net.active){
+        water_net.active=1; water_net.man=0; water_net.offset10=0; water_net.start=now;
+    }
+    if(!water_net.man&&reg_seen[19]&&reg[19]&&!reg[16]){
+        water_net.man=1;
+        if(water_net.idle_at>=0&&now>=water_net.idle_at&&now-water_net.idle_at<=WATER_IDLE_MAX_MS&&
+           reg_seen[39]&&abs(water_net.idle10)>=WATER_TARE_MIN10&&!water_near_tare(weight10,water_net.idle10))
+            water_net.offset10=water_net.idle10;
+    }
+    if(water_net.offset10&&now-water_net.start<G_REANCHOR_MS&&
+       abs(weight10-water_net.last10)>=WATER_TARE_MIN10&&water_near_tare(weight10,water_net.offset10))
+        water_net.offset10=0;
+    water_net.last10=weight10;
+}
+static int16_t g_water_offset[GN];
+static float graph_weight(int i){ return wdb(g_wd[i]-g_water_offset[i]); }
 static void graph_clear(void){ g_n=0; g_head=0; cf_ph=-1; }   /* empty ring + the next sample snaps all three chart filters */
 #ifdef MERAKIPLUS_PREVIEW
 static int gr_off=0;                                           /* preview/selftest only: 1 = v6.14 behaviour (no reset) for the before/after proof */
@@ -3398,10 +3433,15 @@ static int gr_off=0;                                           /* preview/selfte
  * the raw value when the ACTIVITY (grind/pre-inf./extraction/water/steam vs. idle) or the source changes — not on switches between
  * the idle phases (READY/HEATING/SLEEPING …), so threshold flicker at rest does not reset the smoothing. */
 static void graph_push(ms_t t,int p,int src){
-    int w=(int)(int16_t)reg[src], m=reg[48], pm=phase_main(t), key=(phase_active(pm)?pm:0)<<8|src;
+    int pm=phase_main(t);
+    water_net_step(t,pm);
+    int manual=pm==PH_WATER&&water_net.man;
+    if(manual) src=39;
+    int offset=manual?water_net.offset10:0, last=(g_head+GN-1)%GN;
+    int w=(int)(int16_t)reg[src], m=reg[48], key=(phase_active(pm)?pm:0)<<8|src;
     if(GR_ON&&phase_active(pm)){
         if(!g_prim){ graph_clear(); gr.t0=t; gr.resets++; }                  /* v6.15: idle -> active: the curve starts from the tare */
-        else if(g_n>0&&t>=gr.t0&&t-gr.t0<G_REANCHOR_MS&&(src!=g_lsrc||(float)w<(float)g_w[(g_head+GN-1)%GN]-CD_W_JUMP)){
+        else if(g_n>0&&t>=gr.t0&&t-gr.t0<G_REANCHOR_MS&&(src!=g_lsrc||offset!=g_water_offset[last]||(float)w<(float)g_w[last]-CD_W_JUMP)){
             graph_clear(); gr.reanchors++; }                                     /* late source latch / late tare right after the start */
     }
     if(pm!=PH_OFFLINE) g_prim=phase_active(pm);
@@ -3409,7 +3449,7 @@ static void graph_push(ms_t t,int p,int src){
     else if(key!=cf_ph){ cond_rearm(&cf_p); cond_rearm(&cf_m);                                         /* activity switch: no smearing */
         if(src!=g_lsrc) cond_snap(&cf_w,w); else cond_rearm(&cf_w); }                                 /* source switch: a DIFFERENT weight word — no history to carry over */
     cf_ph=key; g_lsrc=src; g_a[g_head]=(unsigned char)(pm==PH_PRE||pm==PH_EXT||pm==PH_WATER);
-    g_t[g_head]=t; g_p[g_head]=p; g_w[g_head]=w; g_m[g_head]=m;
+    g_t[g_head]=t; g_p[g_head]=p; g_w[g_head]=w; g_m[g_head]=m; g_water_offset[g_head]=(int16_t)offset;
     g_pd[g_head]=cond_stepg(&cf_p,p,cd.a_chart,1); g_wd[g_head]=cond_stepg(&cf_w,w,cd.a_chart,2); g_md[g_head]=cond_step(&cf_m,m,cd.a_chart);
     g_head=(g_head+1)%GN; if(g_n<GN)g_n++;
 }
@@ -4230,7 +4270,7 @@ static struct {
     int on,kind,vis,xcx;                     /* vis = HOME shows it right now (home_model); xcx = the ✕'s centre x */
     ms_t t_end; int clk,hh,mm;               /* when it ended + the local wall clock then (clk = 0: the clock is not set) */
     int dur_ms, yield10, tgt10, dose10, dose_meas, brewt10, src; float pk;   /* shot: pk = peak conditioned pressure (raw units); grind / water: yield10 = the weight, tgt10 = the target (water: 0 = MANUAL) */
-    int size, man;                           /* grind: the grind size (word 37); water: a MANUAL run */
+    int size, man, water_offset10;          /* grind size (word 37); manual water's display origin, retained for post-drip */
     int settle;                              /* still following the post-drip / the post-stop rise */
     int milk10, mtgt10, sk, boil10, lvl;     /* steam alone; boil10 = the steam boiler (steam) / the brew boiler (water) */
     int line, line_ms;                       /* the added steam / water line */
@@ -5860,7 +5900,8 @@ static void home_model(ms_t now){
     if(e==PH_GRIND||e==PH_WATER||e==PH_PRE||e==PH_EXT){
         int wm=e==PH_WATER&&wd.man;                                  /* v6.22: MANUAL hot water has no target — it runs until STOP */
         int tgt=(e==PH_GRIND)?sv(S_GRINDW):(e==PH_WATER?(wm?0:sv(S_HOTW)):sv(S_BREWW));
-        int src=wsl.src, w=wdbi(hero_v(ph<<8|src,s16(src),tgt,now)); if(w<0&&w>-30)w=0; if(w<-999)w=-999; if(w>9999)w=9999;   /* v6.9: latched source, conditioned, deadband */
+        int src=wm?39:wsl.src, offset=wm?water_net.offset10:0;
+        int w=wdbi(hero_v(ph<<8|src,s16(src)-offset,wm?offset:tgt,now)); if(w<0&&(wm||w>-30))w=0; if(w<-999)w=-999; if(w>9999)w=9999;   /* v6.9: conditioned, deadband */
         fmt_fix(m->hero,sizeof m->hero,w,1); m->unit=TR(TX_U_G);
         fmt_fix(a,sizeof a,tgt,1);
         snprintf(m->label,sizeof m->label,"%s",TR(e==PH_GRIND?TX_H_DOSE:TX_H_CUP));   /* v6.17: the target is said ONCE — in the sub-line ("STOPS AT 36.0 G"); v6.16 had it in the label too */
@@ -6021,8 +6062,9 @@ static void sr_curve(ms_t t0,ms_t t1,int mode){
     float pmax=0; int na=0;
     for(int i=0;i<g_n&&sres.n<SR_CN;i++){
         int idx=(g_head+GN-g_n+i)%GN; ms_t t=g_t[idx]; if(t<t0||t>t1) continue;
+        if(sres.kind==SRK_WATER&&sres.man&&!g_a[idx]) continue;                /* the idle sample at STOP can contain gross weight */
         int k=sres.n++; sres.ct[k]=(int)(t-t0); sres.ca[k]=mode!=SRM_SHOT?1:g_a[idx];
-        sres.cp[k]=mode==SRM_MILK?g_md[idx]:(mode==SRM_GRIND?wdb(g_wd[idx]):g_pd[idx]); sres.cw[k]=mode==SRM_SHOT?wdb(g_wd[idx]):0;
+        sres.cp[k]=mode==SRM_MILK?g_md[idx]:(mode==SRM_GRIND?graph_weight(idx):g_pd[idx]); sres.cw[k]=mode==SRM_SHOT?graph_weight(idx):0;
         if(mode==SRM_SHOT&&g_a[idx]){ na++; if(g_pd[idx]>pmax) pmax=g_pd[idx]; }
     }
     if(mode!=SRM_SHOT||na==0) return;
@@ -6038,11 +6080,11 @@ static void sr_new(int k,ms_t now){
     memset(&sres,0,sizeof sres); sres.n_cap=c[0]+1; sres.n_shot=c[1]+(k==SRK_SHOT); sres.n_line=c[2]; sres.n_dismiss=c[3]; sres.n_clear=c[4]; sres.last_clear=lc;
     sres.on=1; sres.kind=k; sr_stamp(now);
 }
-static int sr_weight(int src,ms_t now){ int w=w_disp(src,now); return w<0?0:(w>9999?9999:w); }
+static int sr_weight(int src,int offset,ms_t now){ int w=wdbi(w_disp(src,now)-offset); return w<0?0:(w>9999?9999:w); }
 static void sr_cap_shot(ms_t t0,ms_t now){
     long nshot=sres.n_shot;
     sr_new(SRK_SHOT,now); sres.dur_ms=(int)(now-t0);
-    sres.src=wsl.src; sres.yield10=sr_weight(sres.src,now); sres.settle=1;
+    sres.src=wsl.src; sres.yield10=sr_weight(sres.src,0,now); sres.settle=1;
     sres.tgt10=sv(S_BREWW); sres.brewt10=reg_seen[11]?reg[11]:sv(S_BREWT);
     /* the dose: the grind measured since the previous shot (if it is recent and plausible), else the grind dose setting */
     if(srt.gr_end>=0&&srt.gr_shot==nshot&&now-srt.gr_end<=SR_DOSE_MAXAGE&&srt.gr_w10>=10){ sres.dose10=srt.gr_w10; sres.dose_meas=1; }
@@ -6062,8 +6104,9 @@ static void sr_cap_grind(ms_t t0,ms_t now){
 /* hot water alone: the dispensed weight (the latched source, following the post-drip), the time, the target (0 = a MANUAL run), the boiler */
 static void sr_cap_water(ms_t t0,ms_t now){
     sr_new(SRK_WATER,now); sres.dur_ms=(int)(now-t0);
-    sres.src=wsl.src; sres.yield10=sr_weight(sres.src,now); sres.settle=1;
     sres.man=wd.man; sres.tgt10=wd.man?0:sv(S_HOTW); sres.boil10=reg[40];
+    sres.src=sres.man?39:wsl.src; sres.water_offset10=sres.man?water_net.offset10:0;
+    sres.yield10=sr_weight(sres.src,sres.water_offset10,now); sres.settle=1;
     sr_curve(t0,now,SRM_SHOT);
 }
 static void sr_cap_steam(int ms,int kind,ms_t now){
@@ -6109,7 +6152,7 @@ static void sr_track(ms_t now,int p){
     if(sres.on&&sres.settle){
         if(sres.kind==SRK_SHOT||sres.kind==SRK_WATER){
             if(now-sres.t_end>SR_SETTLE_MS||srt.mk!=ACT_NONE||wsl.src!=sres.src) sres.settle=0;
-            else { int w=w_disp(sres.src,now); if(w<sres.yield10-SR_LIFT10) sres.settle=0; else if(w>sres.yield10&&w<=9999) sres.yield10=w; }
+            else { int w=wdbi(w_disp(sres.src,now)-sres.water_offset10); if(w<sres.yield10-SR_LIFT10) sres.settle=0; else if(w>sres.yield10&&w<=9999) sres.yield10=w; }
         } else if(sres.kind==SRK_GRIND){                        /* the grounds settle: the same running max as the dose for the next shot */
             if(now-sres.t_end>SR_SETTLE_MS||srt.mk!=ACT_NONE) sres.settle=0;
             else if(srt.gr_w10>sres.yield10&&srt.gr_w10<=9999) sres.yield10=srt.gr_w10;
@@ -6131,6 +6174,7 @@ static void ui_update(ms_t now){
         act.raw=p;
     }
     if(phase_active(p)) act.last_ph=p;
+    water_net_step(now,p);
     sr_track(now,p);                                                 /* issue #15: the persistent result */
     if(p==PH_WATER&&reg_seen[19]&&reg[19]!=0) wd.man=1;            /* v6.22: this water run is MANUAL (word 19) — sticky until the next activity */
     wd_step(now);
@@ -6287,12 +6331,12 @@ static void draw_chart(Rect r,ms_t now,const HomeM*m){
         /* v6.9: the pressure curve (mode 0) is drawn only for samples during brew/pre-inf./water (g_a). Outside the activity, word 51 is
          * maintenance/pump pulses (BREW.md §5-7, STEAMLIVE.md §5.3) — they are shown as small ticks on the baseline. */
         int ia= mode!=0||g_a[idx];
-        int v1= raw? r1 : (!ia? 0 : (int)lroundf(mode==1? fmaxf(wdb(g_wd[idx]),0) : (mode==2? fmaxf(g_md[idx]-200,0) : g_pd[idx])));   /* what is drawn (weight: deadband) */
+        int v1= raw? r1 : (!ia? 0 : (int)lroundf(mode==1? fmaxf(graph_weight(idx),0) : (mode==2? fmaxf(g_md[idx]-200,0) : g_pd[idx])));   /* what is drawn (weight: deadband) */
         if(ia){ if(r1>cr[c]) cr[c]=r1; } else if(r1>ci[c]) ci[c]=r1;
         if(r1>mr) mr=r1; if(mode==0&&g_a[idx]) nact++;
         if(v1>c1[c]) c1[c]=v1; if(v1>m1) m1=v1;
         vs[nv]=v1; rs[nv]=raw||ia?r1:0; nv++;
-        if(mode==0){ int w2=raw?g_w[idx]:(int)lroundf(wdb(g_wd[idx])); if(w2>c2[c]) c2[c]=w2; if(w2>m2) m2=w2; }
+        if(mode==0){ int w2=raw?g_w[idx]:(int)lroundf(graph_weight(idx)); if(w2>c2[c]) c2[c]=w2; if(w2>m2) m2=w2; }
     }
     int active=phase_active(m->ph)||m->ph==PH_DONE||(mode==0&&(raw?mr>=40:nact>0));   /* v6.9: the idle chart is "active" when the window contains a brew/water */
     cst.mode=mode; cst.active=active; cst.raw_max=mr; cst.disp_max=m1; cst.n=nv; cst.ticks=0; cst.bticks=0; cst.clip=0; cst.na=0;
@@ -8717,6 +8761,7 @@ static void sim_reset(void){
     memset(&wq,0,sizeof wq); wq.sim_ack=1; sim_base(); settings_load();
     memset(&bp,0,sizeof bp); bp.state=BP_DONE; bp.ra=bp.rb=BPR_OK; bp.runs=1; rx_resync=0;   /* v6.5: normal operation — the boot push has completed */
     memset(&wd,0,sizeof wd);                                                                   /* v6.22 */
+    memset(&water_net,0,sizeof water_net); water_net.idle_at=-1;
     memset(&sres,0,sizeof sres); memset(&srt,0,sizeof srt); srt.mk=ACT_NONE; srt.clr=1; srt.st_end=-1; srt.gr_end=-1; srt.gr_shot=-1;   /* issue #15 */
     memset(&stm,0,sizeof stm); memset(&stp,0,sizeof stp); stp.kind=ACT_NONE; memset(&rps,0,sizeof rps); memset(&lt,0,sizeof lt); ver_n=0; rx_n112=0;      /* v6.6 */
     memset(&pw,0,sizeof pw); pw.kbd_ok=1; snprintf(pw.node,sizeof pw.node,"%s · %s",INP_KBD,KBD_NAME); bl_is_off=0; ka_next=0;   /* v6.14: the button node as on the device */
@@ -11364,6 +11409,28 @@ static void st_result(void){
     /* (17) MANUAL hot water: no target — 'MAN.' and the ring without a target mark (as live) */
     sim_reset(); sim_run(400); reg_seen[19]=1; reg[19]=1; sim_tick=tick_water; sim_t0=sim_now; sim_run(9300); reg[19]=0; sim_run(6000); home_model(sim_now);
     st_check("MANUAL hot water: the WATER result says TARGET 'MAN.' and the ring has no target mark",sres.on&&sres.kind==SRK_WATER&&sres.man&&sres.tgt10==0&&!strcmp(hm.svv[1],TR(TX_A_WATER_MAN))&&hm.gmark<0&&!strcmp(hm.hero,"40.4"));
+    {
+      const char *names[]={
+          "MANUAL water: 250 g cup, gross scale from 250 to 350 g — live curve and result show 100 g; raw stays gross",
+          "MANUAL water: the controller tares before the first active sample — live and result use its net weight",
+          "MANUAL water: the controller tares shortly after start — the UI drops its offset and reanchors the curve"
+      };
+      for(int tare=0;tare<3;tare++){
+          sim_reset(); pv_mcu_ver("V4.0.6",NULL); reg[39]=2500; sim_run(600);
+          reg[19]=1; sim_run(100);                                       /* the manual flag can precede the activity bits */
+          reg[33]=0x030B; reg[39]=tare==1?0:2500; sim_run(300); home_model(sim_now);
+          int starts_at_zero=!strcmp(hm.hero,"0.0"), raw_base=tare?0:2500;
+          if(tare==2){ reg[39]=0; sim_run(200); }
+          for(int water10=10;water10<=1000;water10+=10){ reg[39]=(uint16_t)(raw_base+water10); sim_run(100); }
+          sim_run(1700); home_model(sim_now); st_chart_now();
+          int live=starts_at_zero&&!strcmp(hm.hero,"100.0")&&cst.wmax>=990&&cst.wmax<=1000;
+          int i=(g_head+GN-1)%GN, raw=g_w[i]==raw_base+1000;
+          reg[33]=0x0101; reg[19]=0; sim_run(6000); home_model(sim_now); st_chart_now();
+          int result=sres.kind==SRK_WATER&&sres.man&&sres.yield10==1000&&!strcmp(hm.hero,"100.0")&&cst.wmax>=990&&cst.wmax<=1000;
+          reg[39]=0; sim_run(300); home_model(sim_now);
+          st_check(names[tare],live&&raw&&result&&!strcmp(hm.hero,"100.0"));
+      }
+    }
     /* (13) layout: chip + ✕, the stat trios, the line pills — both languages, 24 h and 12 h */
     ok=1; int ktm=SET[S_TIMEMODE].val;
     for(int lg=0;lg<NLANG;lg++) for(int tm=0;tm<2;tm++){ lang_set(lg); SET[S_TIMEMODE].val=tm;

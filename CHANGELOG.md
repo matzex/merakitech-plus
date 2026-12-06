@@ -3,6 +3,11 @@
 All notable changes to Meraki+. Details (with evidence, frames and test figures) are in
 [docs/dev/UI_v6.md](docs/dev/UI_v6.md) under *CHANGES-v6.x*. All dates are 2026.
 
+## [Unreleased]
+
+- **Manual hot water:** HOME shows the dispensed weight when the controller includes the cup in its reading.
+  The live display, curve and result use the same zero while AUTO and the raw readings keep using the controller scale.
+
 ## [6.26] — 2026-12-03
 **Results that stay, CoffeeSense tags with the bean on HOME, and updates from the machine's own screen.**
 **Hardware status:** tested on a machine by the maintainer (reported 2026-12-03). Individual results of the hardware plans
