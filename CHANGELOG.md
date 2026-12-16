@@ -2,6 +2,12 @@
 
 All notable changes to Meraki+. All dates are 2026.
 
+## [Unreleased]
+
+### Fixed
+
+- Preserve the newest accepted signed update sequence when installing an unsigned development build.
+
 ## [6.29] — 2026-12-16
 **PRESETS: every CoffeeSense tag you tap is kept in a library of bean recipes; make your own, edit them on the screen
 with an on-screen keyboard, apply them without a tag, and write them to a tag in the stock format (BETA) — never over
