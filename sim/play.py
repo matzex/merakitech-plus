@@ -5,7 +5,7 @@ Starts sandbox + mcu_sim + UI client in one call (reuses run_e2e.py's
 launch mechanics) and serves a local web viewer where you can click around
 the UI with a simulated MCU and data:
 
-  python3 sim/play.py [--ui-bin PATH] [--port 8765] [--lang en|da]
+  python3 sim/play.py [--ui-bin PATH] [--port 8765] [--lang en|da|de]
                       [--scenario idle|brew|steam_auto|...]
                       [--ack normal|observed_v3|no_ack|lossy]
 
@@ -157,7 +157,7 @@ class Play:
         self.gen = 0                    # session-generation (reset/restart)
         self.sr = None                  # ScenarioRun (reused launch mechanics)
         self.ui_bin = None if args.force_reference else find_ui_bin(args.ui_bin)
-        self.ui_lang = args.lang        # "en"/"da" (merakiplus's own lang file)
+        self.ui_lang = args.lang        # "en"/"da"/"de" (merakiplus's own lang file)
         self.fault_idx = 0
         self.link_closed = False
         self.ui_intentional = False     # true while we stop the UI ourselves
@@ -206,7 +206,7 @@ class Play:
             self.sr = ScenarioRun(self._build_scen(), run_dir, ui_bin=self.ui_bin)
             sr = self.sr
             sr.make_sandbox()
-            # UI language file: "en"/"da" — merakiplus's own labels, not config
+            # UI language file: "en"/"da"/"de" — merakiplus's own labels, not config
             lang_path = sr.sandbox / "new_customer" / "merakiplus" / "lang"
             lang_path.parent.mkdir(parents=True, exist_ok=True)
             lang_path.write_text(self.ui_lang)
@@ -577,8 +577,8 @@ class Play:
         return r
 
     def set_lang(self, lang):
-        if lang not in ("en", "da"):
-            return {"ok": False, "error": "lang must be en|da"}
+        if lang not in ("en", "da", "de"):
+            return {"ok": False, "error": "lang must be en|da|de"}
         self.ui_lang = lang
         with self.lock:
             sr = self.sr
@@ -601,8 +601,7 @@ class Play:
             # the reference client has no i18n; the config language is reloaded
             self._ui_call({"cmd": "config_reload"})
         return {"ok": True, "lang": lang, "ui_restarted": restarted,
-                "note": "DA is not one of stock's 11 languages — merakiplus's labels are "
-                        "fixed Danish/English via the lang file (v6.3+)"}
+                "note": "Meraki+'s display language is stored separately from the stock setting."}
 
     def link(self, state):
         r = self._sim_call({"cmd": "inject", "event": {"type": "link", "state": state}})
@@ -1185,7 +1184,7 @@ def main():
                     help="start with EMA-smoothed sensor values (smooth graph); can be toggled in the viewer")
     ap.add_argument("--host", default="127.0.0.1",
                     help="bind address; use 0.0.0.0 to reach the viewer from other machines on the LAN")
-    ap.add_argument("--lang", choices=["en", "da"], default="da",
+    ap.add_argument("--lang", choices=["en", "da", "de"], default="da",
                     help="UI language (merakiplus's lang file; default da)")
     ap.add_argument("--scenario", help="scenario name: uses its config/sim part "
                     "(not the timeline) as the starting point")

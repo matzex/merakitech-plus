@@ -250,6 +250,7 @@
           <span class="lbl">UI language (l)</span>
           <button data-lang="da">Danish</button>
           <button data-lang="en">English</button>
+          <button data-lang="de">Deutsch</button>
           <span class="lbl" style="min-width:auto">Stock language</span>
           <select id="stocklang"></select>
         </div>
@@ -279,7 +280,7 @@
   <table>
     <tr><td><kbd>g</kbd> <kbd>b</kbd> <kbd>h</kbd> <kbd>s</kbd></td><td>start grind / brew / water / steam (simulated hold)</td></tr>
     <tr><td><kbd>e</kbd></td><td>fault cycle: none → E1 → E2 → E3 → none</td></tr>
-    <tr><td><kbd>l</kbd></td><td>UI language Danish ↔ English</td></tr>
+    <tr><td><kbd>l</kbd></td><td>UI language English → Danish → German</td></tr>
     <tr><td><kbd>r</kbd></td><td>reset sandbox (fresh session)</td></tr>
     <tr><td><kbd>space</kbd></td><td>pause / resume sim time</td></tr>
     <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>show / close this help</td></tr>
@@ -674,7 +675,7 @@ window.addEventListener("keydown", async e=>{
     case "h": post("/api/activity",{name:"water"}); break;
     case "s": post("/api/activity",{name:"steam"}); break;
     case "e": { const r=await post("/api/fault",{}); $("faultmsg").textContent=r.fault||""; break; }
-    case "l": post("/api/lang",{value: SNAP.ui_lang==="da"?"en":"da"}); break;
+    case "l": post("/api/lang",{value: {en:"da",da:"de",de:"en"}[SNAP.ui_lang]||"en"}); break;
     case "r": doReset(); break;
     case " ": e.preventDefault(); post("/api/pause",{}); break;
     case "?": $("help").style.display="flex"; break;

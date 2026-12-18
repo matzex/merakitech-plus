@@ -166,6 +166,7 @@ class McuSim:
         #     milk auto-stop (even >650); stops on wand release. Can run
         #     CONCURRENTLY with a primary activity (work_sta = union, e.g. 0x5327).
         self.steam_ch = None          # {"latch","t0","milk0","target","src"}
+        self.grind_model = None       # opt-in (event "grind_model"): the shot time follows the dial (word 37) and the dose (word 4)
         self.pending_steam = None     # delayed display start (write → bits)
         self.steam_clear_at = None    # MCU's delayed word24 reset
         # The steam after-phase (milk overshoot/cooling, boiler recovery, cur decay)
@@ -519,6 +520,14 @@ class McuSim:
                         "pre": float(pre), "stop_w": max(1, target - 8),
                         "rate": 18.6, "drip_t": pre + 2.75,
                         "bit9_pulse_done": pre < 2, "flush_overlap": False}
+            gm = self.grind_model
+            if gm:
+                # Dial-in scenarios: a finer dial (a lower word 37) and a bigger dose (word 4) slow the
+                # flow. The model is the dial-in rule of thumb itself (seconds per dial step, seconds per
+                # gram) around a reference point where the stock rate holds; nothing here is measured.
+                ramp = self.act["stop_w"] / 18.6
+                ramp += (gm["dial"] - s16(r[37])) * gm["s_per_step"] + (r[4] - gm["dose"]) / 10.0 * gm["s_per_g"]
+                self.act["rate"] = self.act["stop_w"] / max(4.0, ramp)
             r[9] = 0
             r[39] = 0xFFFd                # tare ~ -3 (the puck absorbs)
             r[33] = WS_BREW_PRE | (0x4020 if self.steam_ch else 0)   # steam keeps its bits
@@ -2102,6 +2111,16 @@ class McuSim:
             w = int(ev["word"])
             r[w] = int(ev["value"]) & 0xFFFF
             self.alog.log(self.t, "set_reg", word=w, value=r[w])
+            return True
+        if typ == "grind_model":
+            # {"type":"grind_model","dial":14,"dose":185,"s_per_step":3.0,"s_per_g":4.0} (or "off": true)
+            if ev.get("off"):
+                self.grind_model = None
+            else:
+                self.grind_model = {"dial": int(ev.get("dial", 14)), "dose": int(ev.get("dose", 185)),
+                                    "s_per_step": float(ev.get("s_per_step", 3.0)),
+                                    "s_per_g": float(ev.get("s_per_g", 4.0))}
+            self.alog.log(self.t, "grind_model", **(self.grind_model or {"off": True}))
             return True
         if typ == "bean_tank":
             # The bean container switch (work_sta bit 8). Removed = bit 8 clear while awake

@@ -52,11 +52,12 @@ python3 boot/test_switcher.py                             # the gesture switcher
 The **full** E2E suite (all scenarios, replay of recordings; about 5 minutes with `--parallel 8`) is not
 needed per local iteration. CI runs it in English on every pull request that changes code (see
 [How changes reach `main`](#how-changes-reach-main)), weekly, and on request (`workflow_dispatch`). CI does
-not run the Danish pass — run it yourself when a change touches the Danish strings or layout. Locally:
+not run the Danish or German passes — run them when a change touches those translations or the shared layout. Locally:
 
 ```sh
 python3 sim/run_e2e.py --all --parallel 8
 python3 sim/run_e2e.py --all --parallel 8 --ui-lang da    # Danish UI (not part of CI)
+python3 sim/run_e2e.py --all --parallel 8 --ui-lang de    # German UI (not part of CI)
 ```
 
 The UI's built-in self-test (layout, strings, frame policy, mutation probes) — requires the preview build:
@@ -74,8 +75,9 @@ The simulator can also be played interactively in the browser: `python3 sim/play
   Keep changes small and local; safety-critical functions (write queue, frame policy, start/stop
   recipes, boot push) are only changed together with a test that proves the behavior.
 - **Python:** standard library, no dependencies, Python 3.8 compatible.
-- **Strings:** all visible UI text exists in English **and** Danish (the string table in
-  `merakiplus.c`). The bilingual UI is a feature — keep both columns in sync.
+- **Strings:** keep English and Danish in the string table in `src/merakiplus.c` and German in
+  `src/merakiplus_de.h`, keyed by the same IDs. The UI self-test checks coverage, format arguments,
+  glyphs and available space on the round display.
 - **Language:** documentation, user-facing CLI messages and new code comments are in English. Some
   older code comments are still in Danish; translating them is a welcome contribution.
 

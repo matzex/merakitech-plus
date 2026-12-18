@@ -1549,6 +1549,10 @@ def cmd_install(dev, o, args):
     if signed:                                                    # anti-downgrade record (docs/signing.md)
         new_ota["max_seq"] = str(signed["seq"] if args.allow_downgrade else max(signed["seq"], max_seq or 0))
         new_ota.pop("trial_seq", None)                            # folded into max_seq above (or dropped on purpose)
+    elif max_seq is not None:
+        # A healthy on-device update can hold the floor in trial_seq alone.
+        # Persist it before an unsigned release replaces current.
+        new_ota["max_seq"] = str(max_seq)
     if new_ota != st["ota"]:
         dev.w(f"rm -f {dev.d(OTA_HEALTHY)}")
         write_ota_state(dev, new_ota)

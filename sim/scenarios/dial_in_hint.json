@@ -1,0 +1,342 @@
+{
+  "name": "dial_in_hint",
+  "ui_only": true,
+  "duration_s": 108,
+  "description": "Dial-in (docs/dial-in.md), the grinder: DIAL-IN MODE = ASK FIRST (the default), no preset. The sim's opt-in grind model makes the shot time follow the dial (word 37, read-only) - at 16 the shot runs ~6 s fast. The verdict takes the TIME label's place on the result (FAST · 2 FINER), a tap opens the dial-in card, HOME then says SET GRINDER TO 14 until the dial is there, and the next shot (the first one after a dial change, so it gets the settling slack) is ON TARGET. The grinder is never written, nothing is pushed (dial.pushes stays 0), config.json is never written.",
+  "events": [
+    {
+      "t": 1,
+      "target": "sim",
+      "event": {
+        "type": "grind_model",
+        "dial": 14,
+        "dose": 185,
+        "s_per_step": 3.0,
+        "s_per_g": 4.0
+      }
+    },
+    {
+      "t": 1,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 16
+      }
+    },
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 46,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "verdict-on-result"
+    },
+    {
+      "t": 47,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "dial",
+      "ms": 90
+    },
+    {
+      "t": 48.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-2-finer"
+    },
+    {
+      "t": 49.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "done",
+      "ms": 90
+    },
+    {
+      "t": 52,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "home-set-grinder"
+    },
+    {
+      "t": 54,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 14
+      }
+    },
+    {
+      "t": 56,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "home-dial-there"
+    },
+    {
+      "t": 58,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 103,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "on-target"
+    },
+    {
+      "t": 104,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "dial",
+      "ms": 90
+    },
+    {
+      "t": 105.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-on-target"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "dial.mode",
+      "t": 1.5,
+      "window": 1.0,
+      "equals": "ask"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.on",
+      "t": 20,
+      "window": 1.0,
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.on",
+      "t": 45,
+      "window": 1.0,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.shown",
+      "t": 45,
+      "window": 1.0,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.verdict",
+      "t": 45,
+      "window": 1.0,
+      "equals": "fast"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.move",
+      "t": 45,
+      "window": 1.0,
+      "equals": "dial"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.finer",
+      "t": 45,
+      "window": 1.0,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.grind",
+      "t": 45,
+      "window": 1.0,
+      "equals": 16
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.time",
+      "t": 45,
+      "window": 1.0,
+      "min": 205,
+      "max": 225
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.text",
+      "t": 45,
+      "window": 1.0,
+      "contains": " 2 "
+    },
+    {
+      "kind": "state",
+      "path": "dial.rec",
+      "t": 45,
+      "window": 1.0,
+      "equals": 14
+    },
+    {
+      "kind": "state",
+      "path": "dial.shots",
+      "t": 45,
+      "window": 1.0,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "dial.bean",
+      "t": 45,
+      "window": 1.0,
+      "equals": "-"
+    },
+    {
+      "kind": "state",
+      "path": "dial.src",
+      "t": 45,
+      "window": 1.0,
+      "equals": "file"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 48.5,
+      "window": 1.0,
+      "equals": "dial"
+    },
+    {
+      "kind": "state",
+      "path": "view",
+      "t": 51,
+      "window": 1.0,
+      "equals": "main"
+    },
+    {
+      "kind": "state",
+      "path": "dial.hint",
+      "t": 52.5,
+      "window": 1.0,
+      "equals": 14
+    },
+    {
+      "kind": "state",
+      "path": "dial.hint",
+      "t": 56.5,
+      "window": 1.0,
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.verdict",
+      "t": 102,
+      "window": 1.0,
+      "equals": "on"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.first",
+      "t": 102,
+      "window": 1.0,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.grind",
+      "t": 102,
+      "window": 1.0,
+      "equals": 14
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.time",
+      "t": 102,
+      "window": 1.0,
+      "min": 265,
+      "max": 290
+    },
+    {
+      "kind": "state",
+      "path": "dial.shots",
+      "t": 102,
+      "window": 1.0,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "dial.evals",
+      "t": 102,
+      "window": 1.0,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 105.5,
+      "window": 1.0,
+      "equals": "dial"
+    },
+    {
+      "kind": "state",
+      "path": "dial.pushes",
+      "t0": 1,
+      "t1": 107,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "dial.trim",
+      "t0": 1,
+      "t1": 107,
+      "mode": "all",
+      "equals": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "word",
+      "word": 4,
+      "t": 106,
+      "window": 1.0,
+      "value": 185
+    },
+    {
+      "kind": "word",
+      "word": 23,
+      "t": 106,
+      "window": 1.0,
+      "value": 360
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_write_word",
+      "word": 37,
+      "t0": 0,
+      "t1": 108
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t0": 1,
+      "t1": 108,
+      "mode": "all",
+      "equals": 0
+    }
+  ]
+}

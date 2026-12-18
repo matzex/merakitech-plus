@@ -805,6 +805,20 @@ def signed_install(srv, root):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def unsigned_after_signed_ota(srv, root):
+    stf = root / mp.OTA_STATE.lstrip("/")
+    stf.parent.mkdir(parents=True, exist_ok=True)
+    signed_release = "6.28-abcdef01"
+    stf.write_text(mp.ota_state_text({
+        "current": signed_release, "max_seq": "4", "trial_seq": signed_release + " 7",
+    }))
+    rc, out = run(srv, root, "install", "--allow-downgrade")
+    state = ota(root)
+    check("unsigned install preserves the accepted sequence of a healthy signed OTA",
+          rc == 0 and state.get("current") == REL and state.get("previous") == signed_release
+          and state.get("max_seq") == "7" and mp.ota_max_seq(state) == 7, (out[-500:], state))
+
+
 def dev_build_and_refs(srv, root):
     """Signed by default, development side: a development build (files that differ from the signed release of
     v<VERSION>) installs only with --allow-unsigned on a display without max_seq; --ref accepts only release tags and full
@@ -1102,6 +1116,7 @@ if __name__ == "__main__":
     scenario("1b: --no-activate leaves a trial for the next start", "stock_a", no_activate)
     scenario("2: signed release manifest (signed by default, tamper, wrong key, downgrade, --allow-unsigned)", "stock_a",
              signed_install)
+    scenario("unsigned install after healthy signed OTA", "stock_a", unsigned_after_signed_ota)
     scenario("2b: development builds (--allow-unsigned) and --ref validation", "stock_a", dev_build_and_refs)
     scenario("remote access: close request after install, a refused port explains REMOTE ACCESS", "stock_a", remote_access)
     scenario("guided mode (no arguments: double-click)", "stock_a", guided_mode)

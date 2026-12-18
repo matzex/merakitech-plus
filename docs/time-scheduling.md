@@ -131,7 +131,9 @@ next start once that time has passed.
   repeat=daily
   autooff=30
   once_at=0
+  saver=10
   ```
+  (`saver=` since issue #53, §5.2.)
 * **Power-off** (button hold, or auto off): the cmd8 carries the next occurrence exactly as stock
   (`pw_off_begin` → `sched_alarm`, one entry, the same algorithm); no schedule → 0/0/0.
 * **Pre-arm** (addition, documented deviation): while ON (link, word 0 = 1, boot push done, write queue idle,
@@ -184,6 +186,35 @@ What this means for existing installs:
   file always holds an explicit choice.
 * Nothing is migrated or rewritten by the installer; the file is only read differently.
 
+### 5.2 Screensaver (issue #53)
+Stock: the same idle counter shows the stock UI's sleep page after ~600 s (hard-coded, `SleepRefresh` 0x149268); a
+short press of the power button only wakes it ([ui-guide.md §19](ui-guide.md#19-the-power-button-v614)).
+
+Meraki+: *SYSTEM › SCHEDULE › SCREENSAVER* = off / 2 / 5 / 10 / 15 min, **10 min by default** (stock's value), saved as
+`saver=0|2|5|10|15` in the same file. Reading follows the `autooff=` rules of §5.1: no file, no line, or anything that
+is not exactly one of those values → 10 min; an explicit `saver=0` stays off. Files from before issue #53 have no
+`saver=` line → 10 min; the next SAVE of any SCHEDULE row writes it.
+
+* **The clock** is auto off's idle timer (`idle_t0`): every touch, button event, SAVE, tag and every second an
+  activity runs restarts it, and the same events wake the saver.
+* **When it shows:** ON, a page of the main view at rest — no editor, sheet, dialog, gesture, transition, SAVE in
+  flight, toast, auto off warning or error. The page underneath keeps its state and is back on wake.
+* **What wakes it:** a touch (the whole gesture is swallowed; it never reaches the page), a short press of the power
+  button, any activity (also one started at the machine), an error or a toast.
+* **With AUTO OFF on** the machine dreams of the time left: a thought bubble up-left of its display (two trail dots)
+  says *⏻ n MIN* — a power symbol, then whole minutes, rounded up. The bubble moves with the picture but does not scale. Because the countdown is on screen, auto off's 30 s warning toast is
+  **not** shown while the saver is up and does not wake it: the machine powers off from the saver, and the backlight
+  stays at the saver's level through *TURNING OFF…* (no flash of full brightness at night). It comes back with the
+  next power-on — or at once if the power-off fails. If something other than a touch wakes the saver within the
+  last 30 s (an error, another message), the warning is shown then, for the time actually left.
+* **The screen:** the backlight drops to 2 on the 1–10 BRIGHTNESS scale (or stays at the user's level if that is lower)
+  and comes back on wake (after a power-off from the saver: on the next power-on). The picture is the splash's machine (`machine.ill`), asleep: its display dark with two closed
+  eyes, three z's rising. It **breathes**: over 8 s it grows to +7 % while rising 6 px, then
+  shrinks to −7 % while sinking 6 px (scaled about its centre; always inside the round screen), so no edge sits in one
+  place. The machine, the z's and the dream bubble are one 320 × 352 px widget redrawn ~10 times a second (`--bench`:
+  ~1 ms a frame on a laptop; the display's frame time is on DIAGNOSTICS).
+* No UART frame, no config write — display only.
+
 ## 6. Safety notes
 * The power button semantics ([ui-guide.md §19](ui-guide.md#19-the-power-button-v614)) are unchanged: the physical button's kernel cut (≥ 0.8 s) still turns the display
   off before Meraki+ sees the hold; software power-off still sends cmd8 → 80 ms → cmd6 sub0 len2 `[0, 0]`.
@@ -200,4 +231,11 @@ What this means for existing installs:
   The auto off default / migration matrix (13 file contents, see §5.1), the SYSTEM row showing 30 MIN
   with no file, an explicit OFF surviving a save of another row, the default being written as `autooff=30` on the
   first save, explicit OFF staying on through 61 min idle and the default powering off at 30:00 (warning at 29:30).
-* Simulator scenarios: `time_display`, `timemode_stock_parity`, `schedule_prewarm` (alarm wake end-to-end).
+* Selftest section *issue #53 the screensaver* (21 checks): the default, the idle threshold and the dim backlight,
+  nothing tappable and no frame while shown, the breath (+7 % / 6 px up, −7 % / 6 px down) and every pose (with the dream bubble, EN + DA) staying inside the
+  screen, a
+  touch waking it without reaching HOME, the power button, an activity, a toast, never over an editor, the countdown,
+  auto off from the saver (no warning toast, no wake, dim through the power-off, brightness back on power-on), the
+  late warning after a wake in the last 30 s, OFF, and the file.
+* Simulator scenarios: `time_display`, `timemode_stock_parity`, `schedule_prewarm` (alarm wake end-to-end),
+  `screensaver` (the saver, the swallowed tap, the power button).

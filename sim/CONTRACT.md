@@ -181,7 +181,7 @@ When your build lands, the same scenarios must run green **without changes** to 
 
 * No contact with the physical device (no network, no telnet, no `/dev/ttyS1` on the device).
 * No change to the device build when `MERAKIPLUS_SIM` is not set (guarantee: byte-identical behavior).
-* No new config fields, no writes to wifi/ssid/password, no OTA, no word26/27/30≠0 (the frame policy in v6 is already correct — the sim rejects and logs).
+* No new config fields, no writes to wifi/ssid/password (since issue #52 only SYSTEM › WI-FI's CONNECT writes them — see the addendum at the end), no OTA, no word26/27/30≠0 (the frame policy in v6 is already correct — the sim rejects and logs).
 
 ---
 
@@ -197,12 +197,12 @@ The contract above is unchanged. This addendum documents (A) where the SIM build
 | 1 | `merakiplus_v6_sim` is built statically for ARM and auto-detected by the runner | **`merakiplus_v6_sim` is the HOST build** (`zig cc -DMERAKIPLUS_SIM -O2`), which is what the runner starts. The static ARM build (the contract's command, 0 warnings) is called **`merakiplus_v6_sim_arm`** | the runner runs on a macOS/arm64 host and cannot start an ARM ELF. macOS has no static libc, so the host build is dynamic against the system libc; the ARM build is static and smoke-tested in a local ARMv7 container (`build_sim.sh`) |
 | 1 | `-DMERAKIPLUS_SIM -DMERAKIPLUS_PREVIEW` = host preview | gives the ordinary preview/self-test binary (`MERAKIPLUS_PREVIEW` takes precedence) | the real-time build is `-DMERAKIPLUS_SIM` alone and can be built for the host directly |
 | 2 | `MERAKIPLUS_SIM_ROOT` is a prefix | is **required** (otherwise `MERAKIPLUS_ROOT`); if it is missing, or is `/`: exit 2 | the SIM build must never read or write the host's `/customer`, `/new_customer`, `/proc`, `/tmp` |
-| 2 | — | **the language file** follows the root in the SIM: `<root>/new_customer/merakiplus/lang`, unless `MERAKIPLUS_LANGFILE` is set. The runner now sets `MERAKIPLUS_LANGFILE` and has `--ui-lang en\|da` | in the device build the language file does not follow `MERAKIPLUS_ROOT` (v6.3, unchanged) |
+| 2 | — | **the language file** follows the root in the SIM: `<root>/new_customer/merakiplus/lang`, unless `MERAKIPLUS_LANGFILE` is set. The runner now sets `MERAKIPLUS_LANGFILE` and has `--ui-lang en\|da\|de` | in the device build the language file does not follow `MERAKIPLUS_ROOT` (v6.3, unchanged) |
 | 2 | "All protocol unchanged (boot push sub1 len30 + sub112 len3 …)" | the boot push is sent **only by the SIM build** (and can be disabled with `MERAKIPLUS_SIM_NOBOOTPUSH=1`) | **merakiplus v6.3 does not boot-push** — the stock UI does. The device build is deliberately unchanged in v6.4; whether the device should boot-push on a slot B boot is an open point (UI_v6.md CHANGES-v6.4 item 6). The block goes through the frame policy: start/trigger words = 0, words 5/13/15 = 60, and a config value out of spec gets the whole `sub1 len30` rejected (BLOCK +1, nothing is sent) |
 | 3 | a state line "per rendered frame" | one line per rendered frame **if the line's contents have changed** since the previous line (the RX counter `crc_ok` and the frame time fields do not count as a change); otherwise at least every 90 ms. No displayed register value can therefore be missing from the stream | unchanged frames give no information, and the runner rereads the whole file on every sample. `frames`, `frame_ms_avg`, `frame_ms_peak` cover all rendered frames |
 | 3 | `phase` = enum key | `phase` = `phase_raw()` (never `DONE`); **`phase_ui`** = what the chip shows (incl. `DONE` for 8 s after an activity) | the scenarios expect READY right after a stop |
-| 3 | `lang` = config language index | unchanged: `lang` = `config.language` (the stock UI's language). merakiplus's own UI language is **`ui_lang`** (`"en"`/`"da"`) + `lang_src` | two different settings since v6.3 |
-| 3 | `toast.text` | `toast.text` = the string table's **Danish** text (the scenarios' assertion language), **`toast.shown`** = the text on the screen (UI language, possibly truncated), `toast.id` = string id, `kind` = ok/err/warn/info | the same asserts pass in both UI languages. NB: `TX_T_LANG_SAVED` is self-referential ("SPROG GEMT · DANSK" / "LANGUAGE SAVED · ENGLISH") — use `shown`/`ui_lang` there |
+| 3 | `lang` = config language index | unchanged: `lang` = `config.language` (the stock UI's language). merakiplus's own UI language is **`ui_lang`** (`en`, `da` or `de`) + `lang_src` | two different settings since v6.3 |
+| 3 | `toast.text` | `toast.text` = the string table's **Danish** text (the scenarios' assertion language), **`toast.shown`** = the text on the screen (UI language, possibly truncated), `toast.id` = string id, `kind` = ok/err/warn/info | the same asserts pass in each UI language. NB: `TX_T_LANG_SAVED` is self-referential ("SPROG GEMT · DANSK" / "LANGUAGE SAVED · ENGLISH") — use `shown`/`ui_lang` there |
 | 3 | `save.state`: pending\|ok\|fail | + `rejected` (a guard or the hook rejected it; toast shown) and `unchanged` (SAVE of the saved value just closes the editor) | that is what the UI does |
 | 4 | "gesture timing follows event timestamps" | FIFO records are queued and delivered when their timestamp distance to the gesture's first record has elapsed on the wall clock | the runner writes a whole gesture at once; otherwise a hold would last 0 ms |
 | 5 `touch` | px → raw | `raw = ceil(px·4096/480)`, so the UI gets exactly `px` back | `floor` (proto.touch_raw) gives 1 px too little for most coordinates |
@@ -249,7 +249,7 @@ A raw run against the real UI: 17/22 scenarios (matrix 172/188; the 26 checks th
 
 ### D. Changes in `sim/run_e2e.py` (all additive; reference runs are unchanged)
 
-* `MERAKIPLUS_LANGFILE` is set to `<sandbox>/new_customer/merakiplus/lang`; `--ui-lang en|da` writes the file (the v6.3 note).
+* `MERAKIPLUS_LANGFILE` is set to `<sandbox>/new_customer/merakiplus/lang`; `--ui-lang en|da|de` writes the file (the v6.3 note).
 * `--ui-profile <file>` / `--no-ui-profile` + `apply_ui_profile()`; the report shows the applied overrides and marks the affected checks.
 * `--run-name`, `--scen-dir` (used by `workspace/sim_e2e.py` for `sim/reports/v6.4/` and merakiplus's own touch scenarios).
 * The report: UI language, total check count, frame time per scenario (from `frame_ms_avg`/`frame_ms_peak`/`frames`).
@@ -602,6 +602,19 @@ Background: [docs/ui-guide.md §25](../docs/ui-guide.md).
   view adds `changelog` (its notes) when the release has more than four lines.
 * **State JSON `upd.notes`:** 12 entries (was 4), as the updater's status file now has `notes1`..`notes12`.
 
+## ADDENDUM issue #53 — the screensaver (ctrl `idle`, state.saver, `save screensaver`)
+
+* **ctrl `idle`:** `{"cmd":"idle","age_s":N}` (0..86400) — as if nothing had been touched for N s: sets the idle clock
+  that auto off and the screensaver share. Reply `{ok, idle_s}`. Nothing else changes.
+* **ctrl `save`** accepts `screensaver` (0..4 = off / 2 / 5 / 10 / 15 min; the schedule file's `saver=`, no frame, no config write).
+* **State JSON `saver`:** `{on, look, mins, shown, woken, scale, dy, ao_left}` — `on` while it shows, `look` the picture's id
+  (`"night"`, the only one so far), `mins` the setting (0 = off, 10 by
+  default), `shown` / `woken` counters since start, `scale` / `dy` the breath's current scale (1.2 ± 7 %) and vertical offset in px (0 when not shown), `ao_left` the minutes in its
+  dream bubble (⏻ n MIN) (-1 = auto off is off, or the saver is not shown). `backlight_preview` is 2 while
+  it shows (or the user's level if lower) and the user's level again after a wake.
+* **`layout`** is unchanged while it shows (the page underneath's targets); a tap on any of them only wakes it.
+* **Scenario** `screensaver` (`ui_only`, 28 s, 25 checks).
+
 ## ADDENDUM v6.29 — PRESETS, the bean library and its editor (ctrl `lib` / `kbd`, pages `presets` `pcard` `pdet` `pick`, state.lib, `presets_*`)
 
 **Applies to:** the merakiplus SIM build and four scenarios. Everything is additive; `mcu_sim.py` and the runner are
@@ -644,3 +657,48 @@ unchanged. Background: [docs/presets-spec.md](../docs/presets-spec.md) §4–§7
   (30 s, 29 checks: the real helper's fake-reader TEST build behind `sim/fixtures/nfc/nfc_sim.py` writes, reads back and
   undoes). Each checks the controller words on the `mcu_sim` side and that `config.json` is unchanged (`config_writes`
   0).
+
+## ADDENDUM issue #52 — SYSTEM › WI-FI (page `wifi_list`, ctrl `net bad_password|good_password`, state `wifi`)
+
+* **The one config write outside the settings rows:** CONNECT on SYSTEM › WI-FI writes `ssid`, `password` and
+  `wifionoff`=1 to `config.json` in one save (same backups, tmp → verify → rename and log as `cfg_set_int`; the log has
+  lengths only). Every other path still leaves these keys alone.
+* **State JSON `shown`** (view `sys`): `x` adds `wifi` (the view) and `wifi_connect` (CONNECT TO). `shown.kbd` gains
+  `caps` (bool) and, for the password, `reveal` (bool: the eye shows the text on screen); `num` is now the layer number
+  (0 letters, 1 `123`, 2 `#+=`) instead of a bool; `field` is `wifi_password` for the password and `text` is one `*`
+  per character, never the password.
+* **State JSON `wifi`, the `net` ctrl and the model's scan neighbourhood:** documented in `docs/dev/UI_v6.md` (ctrl
+  table, `net`). The state never holds the saved name or any password; `wizard.ssid` is the name picked from the list
+  until CONNECT, then empty.
+* **Scenarios:** `wifi_setup` and `wifi_first_setup`.
+
+## Dial-in (docs/dial-in.md)
+
+* **Environment:** `MERAKIPLUS_DIALFILE` overrides the dial-in file (default `<sandbox>/new_customer/merakiplus/dialin`).
+* **ctrl `save`:** `dial_in` (0 off, 1 ask first, 2 auto) and `dial_target` (s, 20..40) — Meraki+'s own file, no frame.
+* **ctrl `dial`:** `{"cmd":"dial","op":"open|taste|apply|undo|reset|preset","taste":"sour|good|bitter"}` — the card's
+  own code paths (`reset` is both taps at once). Reply: `ok`.
+* **State JSON `dial`:** `mode` (`off|ask|auto`), `target` (s), `bean` (the active bean's key: a library id or `-`),
+  `beans`, `shots` (the active bean's counted shots), `ref` (its target, 0.1 s), `lock` (dialled in), `rec` (the
+  grinder hint, 0 = none), `hint` (`rec` while the dial is elsewhere, else 0), `step` (0.1 s per dial step), `trim`
+  and `layer` (`[dose, temp, weight]` in row units: what the bean wants / what lies in the rows now), `pushes`
+  (frames dial-in has sent), `evals` (shots judged), `src` (`default|file|session`) and `last`: `on`, `shown` (the
+  verdict is on HOME's result), `verdict` (`none|on|fast|slow|settle|skip`), `move` (`none|dial|dose|yield|temp|hold|
+  limit`), `error` (target − time, 0.1 s), `finer` (dial steps, < 0 coarser), `time` (0.1 s), `grind` (the dial the
+  dose was ground at), `first` (first shot after a dial change), `taste`, `changes` (dose / weight / temperature would
+  change), `applied`, `why` (0; 1–3 not counted: brew by time, stopped early, too short; 4–7 a note: time first, dial
+  at its end, limits reached, a first miss that waits for a second), `text` (the pill's text).
+* **State JSON `shown.x`** = `dial` on the dial-in card.
+* **`layout`:** HOME `dial` (the verdict and the shot time on a judged result), `dial_hint` (*SET GRINDER TO n*); the
+  card `sour`, `good`, `bitter`, `undo`, `apply` | `to_preset` | `done` (the one primary button, named by what it
+  does), `reset`.
+* **`mcu_sim` event `grind_model`** (opt-in): `{"type":"grind_model","dial":14,"dose":185,"s_per_step":3.0,
+  "s_per_g":4.0}` (or `"off":true`). From then on a brew's ramp time is the stock one plus `(dial − word 37) ×
+  s_per_step + (word 4 − dose) / 10 × s_per_g` (at least 4 s). It is dial-in's own rule of thumb, not a measurement:
+  the scenarios prove the bookkeeping and the frames, not the coffee.
+* **Scenarios** (all `ui_only`): `dial_in_hint` (108 s: FAST · 2 FINER, the HOME hint until the dial is there, then on
+  target; nothing pushed), `dial_in_auto_dose` (146 s: the first 3 s miss changes nothing, the second makes AUTO send
+  word 4 = 187, UNDO 185, APPLY 187), `dial_in_taste` (116 s: SOUR → APPLY → word 23 = 380, GOOD locks, RESET takes it
+  back) and `dial_in_preset` (158 s: two misses, then the trim on top of a tapped tag's recipe, GOOD, TO PRESET writes
+  `pw` 190 into the library without a frame). Each checks that word 37 is
+  never written and that `config.json` is unchanged.

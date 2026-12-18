@@ -6,8 +6,9 @@ around, and the behaviour of each feature. It describes the current version, **V
 [README → Usage](../README.md#usage). Addresses in square brackets (e.g. `[0x12bcfc]`) refer to the place in the
 original UI program where the limit was read (see [dev/PARITY.md](dev/PARITY.md)).
 
-The UI is available in **English and Danish** (*SYSTEM → DISPLAY · SOUND → UI LANGUAGE*). This guide uses the English
-labels; where a Danish label is useful for cross-reference with the developer notes, it is given in
+The UI is available in **English, Danish and German** (*SYSTEM → DISPLAY · SOUND → UI LANGUAGE*). This guide uses the English
+labels. The German UI is selected as **Deutsch** and saves `de` in the same Meraki+ language file.
+The stock UI keeps its separate language setting. Where a Danish label is useful for cross-reference with the developer notes, it is given in
 parentheses.
 
 ## 3. Page map and touch
@@ -125,7 +126,7 @@ PRE-INF. TIME, PRE-INF. PRESSURE, GROUP HEAD → **BREW** · HOT WATER, WATER MO
 is that page's live line, not a row) · MILK TEMP, STEAM LEVEL → **STEAM** · UI LANGUAGE, BRIGHTNESS, TEMP UNIT,
 SOUND, READY TONE, VOLUME → **SYSTEM › DISPLAY · SOUND** (VOLUME sits here, not under STOCK UI, because it also sets
 Meraki+'s sounds) · TIME FORMAT, DAYLIGHT SAVING, TIME ZONE → **SYSTEM › CLOCK** ·
-PRE-HEAT, PRE-HEAT AT, REPEAT, AUTO OFF → **SYSTEM › SCHEDULE** · BOOT UI, SWITCH TO ORIGINAL NOW, STOCK LANG.,
+PRE-HEAT, PRE-HEAT AT, REPEAT, AUTO OFF, SCREENSAVER, CLEANING REMINDER → **SYSTEM › SCHEDULE** · BOOT UI, SWITCH TO ORIGINAL NOW, STOCK LANG.,
 WATER SHORTCUT, HIDE CLEAN GUIDE, AUTO TIME, PAUSE TIME → **SYSTEM › STOCK UI** (what only the stock UI reads).
 
 ### 4.1 Espresso (spec tier 1) — the GRIND and BREW pages
@@ -181,6 +182,7 @@ reported as *CONFIG OUT OF SPEC*, and 92.0–96.0 in Meraki+ sent 920..960, whic
 | TIME ZONE | `timeZone` | — | `UTC+01:00` + place names | 3 | **LOCKED** (set in the stock UI) |
 | PRE-HEAT · PRE-HEAT AT · REPEAT | *(none — `/new_customer/merakiplus/schedule`)* | off/on · 00:00–23:55 · once / every day / Mon–Fri / Sat–Sun | the next occurrence is sent as the controller's wake alarm | — | Meraki+'s own ([time-scheduling.md](time-scheduling.md)) |
 | AUTO OFF | *(same file)* | off / 15 / 20 / 30 / 60 min (default 30) | power-off after that long without touch or activity | — | Meraki+'s own (stock: fixed 30 min); no file / no valid value → 30, explicit `autooff=0` stays off ([time-scheduling.md §5.1](time-scheduling.md#51-default-and-migration-v623)) |
+| SCREENSAVER | *(same file, `saver=`)* | off / 2 / 5 / 10 / 15 min (default 10) | the dimmed sleeping machine after that long without touch or activity, with a ⏻ n MIN dream bubble (time to auto off) when auto off is on | — | Meraki+'s own (stock: fixed ~600 s); issue #53 ([time-scheduling.md §5.2](time-scheduling.md#52-screensaver-issue-53)) |
 
 ### 4.4 What is still estimated or locked
 | Row | What is uncertain | How the UI shows it | Why it is justifiable |
@@ -204,10 +206,11 @@ in the stock UI, and correct `max` in the two SF_EST rows.
 | hot water **temperature** | **live line on the WATER page**, not a setting | The stock UI has no setpoint: the temperature shown is the e-boiler's measured value (word 40, `hotWaterTemperUpdate` 0x112c9c). It is shown where you would look for it — at the top of the WATER page |
 | `breakTime` | **locked**, the value is shown | The MCU recipe 0x1E10 copies `preInfusionTime` into the low byte of word113, and brew-ctl uses that byte as the pre-infusion length — the separate pause value is always replaced. An editor would be a button with no effect. The value is still packed into word113 lo, so the frames are identical to the stock UI's |
 | `brewMode` | **removed** | vestigial: `get/setExtractModeValue` has 0 callers |
-| `sleepMode`, `sleepModeSetting` | **removed** | no editor in the stock UI (the setters have 0 callers); sleep timing is hard-coded (~600 s screensaver / ~1800 s power-off). merakiplus keeps the machine awake itself (§7.1) |
+| `sleepMode`, `sleepModeSetting` | **removed** | no editor in the stock UI (the setters have 0 callers); sleep timing is hard-coded (~600 s screensaver / ~1800 s power-off). merakiplus keeps the machine awake itself (§7.1); its own AUTO OFF and SCREENSAVER rows are under SCHEDULE |
 | `theme` | not exposed | the field does not exist in `config.json`, and `getTheme` has **0 callers** in `demo_v9` (only its definition) — a saved value would never be read. In addition, merakiplus never adds keys |
 | `presetStore` / NFC | deferred | §9 |
-| Wi-Fi (`ssid`, `password`, `wifionoff`), `init`, `patch`, version fields | not exposed | must not be touched / not user settings |
+| Wi-Fi (`ssid`, `password`, `wifionoff`) | *SYSTEM › WI-FI* (§31), not a settings row | a network is set in one step, not field by field; the same keys the stock UI writes |
+| `init`, `patch`, version fields | not exposed | must not be touched / not user settings |
 | calibration (words 26/27), reboot (word 30), drain (28/29), self-test (8) | not exposed **and** impossible to send | §7a |
 | back-flush (word 20) | *SYSTEM › CLEANING*: the arm word only, with its own intent, only from that view | §28 |
 
@@ -343,7 +346,7 @@ KEY, one key). merakiplus never read that node.
 | What | The stock UI does | Evidence (address) | merakiplus |
 |---|---|---|---|
 | Which node | `open("/dev/input/event1", O_RDWR)` in its own thread — **no EVIOCGRAB**. For every `EV_KEY` (the code is not checked) `value` is stored (1 = down, 0 = released) | `app_powerKey_thread` 0x140AB4 (string 0x17BCEC); stored in app+0x15A8 | the k62091 node, read-only, **without a grab**. Selection: `MERAKIPLUS_KBD` → a node whose name contains `k62091` → the first node with EV_KEY and without EV_ABS → `/dev/input/event1`. All EV_KEY codes count as the button |
-| When it powers off | `SleepRefresh` (lv_timer 100 ms): only when the second changes, e60 is incremented while the button is down. `dealPowerState(1)` powers off when e60 > 1 — i.e. the button held across **two second boundaries = 1.0–2.0 s**. A short press only wakes the stock UI's screensaver | `SleepRefresh` 0x149268 (timer 100 ms at 0x1354A8), e60 = 0x1E0E60, `dealPowerState` 0x14911C | **HOLD 1.5 s** (in the middle of the stock UI's window). Short press: nothing (counted on DIAGNOSTICS) |
+| When it powers off | `SleepRefresh` (lv_timer 100 ms): only when the second changes, e60 is incremented while the button is down. `dealPowerState(1)` powers off when e60 > 1 — i.e. the button held across **two second boundaries = 1.0–2.0 s**. A short press only wakes the stock UI's screensaver | `SleepRefresh` 0x149268 (timer 100 ms at 0x1354A8), e60 = 0x1E0E60, `dealPowerState` 0x14911C | **HOLD 1.5 s** (in the middle of the stock UI's window). Short press: wakes the screensaver (issue #53), as in the stock UI; otherwise nothing (counted on DIAGNOSTICS) |
 | Blocking | While `isExtractionOrSteamSwitchOn()` is true, it does not count and does not power off: work_sta bit 12 (brew) or bit 14 (steam), mirror word 22 (brew active), 24 (steam) or 6 (grind). **Hot water does not block.** The stock UI NEVER stops an activity on power-off | `isExtractionOrSteamSwitchOn` 0x1481E0 (`GetMaichinState(0x1000/0x4000)`, words 22/24/6) | The same predicate (+ merakiplus's own start in progress for the three). Toast *STOP THE ACTIVITY FIRST · THEN OFF*. When the activity has ended, a **new full hold** powers off (the counter stands still, like e60). Hot water: power-off is sent, no stop frame |
 | No connection | Only powers off if mirror word 0 ≠ 0 | 0x149210 | Only if the link is up and the controller has replied with word 0 ≠ 0. Otherwise toast *NO CONNECTION · CANNOT TURN OFF* — the button may be what just woke a sleeping controller. READ-ONLY: nothing |
 | Power-off frames | `powerOff`: mirror word 0 = 0 → `performSleepActions` → `powerOffSend(0,0,0)` = **cmd8** (15 bytes) → `usleep(80000)` → `usart_send(6,0,2)` = **cmd6 sub0 len2 [word 0 = 0, word 1 = the mirror]** | `powerOff` 0x149074, `performSleepActions` 0x148324 (0x148F50, 0x14905C), `powerOffSend` 0x14700C, buffer `powerSendBuf` 0x1A6030 | Exactly that: `aa 55 08 <year lo> <year hi> <month 1-12> <day> <h> <m> <s> 00 00 00 <crc>` (example 2026-11-18 16:35:28: `aa 55 08 ea 07 0b 12 10 23 1c 00 00 00 cc df`), **≥ 80 ms** later `aa 55 06 00 02 00 00 00 00 56 94` (word 1 = 0 = awake, as merakiplus's keep-awake keeps it). The cmd6 frame goes through the write queue (CRC, ACK, one retransmit) and the frame policy with the new intent `I_POWEROFF` |
@@ -784,7 +787,7 @@ preview build reads the files from `$MERAKIPLUS_ILL_DIR` instead, to iterate on 
 
 ## 29. Remote access (v6.28)
 
-*SYSTEM › REMOTE ACCESS* (the last row of SYSTEM, below CLEANING) controls the display's root telnet server on port 23.
+*SYSTEM › REMOTE ACCESS* (below CLEANING, above WI-FI) controls the display's root telnet server on port 23.
 While Meraki+ runs, the server is **closed**: Meraki+ stops the vendor's telnetd, though never while a session is
 connected. OPEN starts it for 15 minutes. Why, how, and what it does not cover: [remote-access.md](remote-access.md).
 **Not yet verified on a machine.**
@@ -849,3 +852,123 @@ word 23 to BREW WEIGHT, so a grind or brew started on the machine or by the stoc
 Self-test section *stop by time*: the start frames, the policy, a brew and a grind stopped by time (10.0..10.1 s and
 8.5..8.6 s after the bits), the words put back, WEIGHT mode and read-only sending nothing, the rows, and the timing file.
 
+## 31. Wi-Fi (issue #52)
+
+*SYSTEM › WI-FI* (the last row of SYSTEM, below REMOTE ACCESS) sets the network the machine joins, so a machine whose
+network changed can be put back online without the stock UI — the installer, updates and REMOTE ACCESS need it. The
+row's value is the network's name, *NOT SET*, *OFF*, *CONNECTING* or *OFFLINE* (amber).
+
+| Screen | What it says | Buttons |
+|---|---|---|
+| **WI-FI** | the saved name; the state (*CONNECTED · 192.168.1.100* in green, *CONNECTING …*, *STARTING WI-FI …*, *NOT CONNECTED*, *WI-FI IS OFF*, *NO NETWORK SAVED*) and the reason under it; footer *WI-FI MODULE · WLAN0 OK* (or *NO WLAN0*) · *PASSWORD SAVED* / *OPEN NETWORK · NO PASSWORD* | BACK · **CHANGE** (*SET UP* when no network is saved) |
+| **NETWORKS** (a page) | the networks in range, strongest first: the name (green with ✓: the saved one), a padlock when it has a password, four signal bars; WEP, WPA3-only and 802.1X networks greyed with *NOT SUPPORTED*. Under the title: *STARTING WI-FI …* (no supplicant yet, see below), *SEARCHING …*, *7 NETWORKS FOUND* (amber while a scan runs), *NO NETWORKS FOUND*; in amber *NO WI-FI MODULE · NO WLAN0*, *WI-FI DID NOT START · TRYING AGAIN*, or *WI-FI CANNOT BE STARTED* (the network guard is off) | a row: a secured network → PASSWORD, an open one → CONNECT TO, a greyed one → toast *ONLY WPA/WPA2 OR OPEN NETWORKS*; the chevron → WI-FI |
+| **Keyboard: PASSWORD** | a password field: one `*` per character typed, until the eye at the field's right end is tapped (struck through: hidden; open: shown, lower case as typed; a second tap hides it; hidden again each time the keyboard opens; the SIM's state always shows `*`, plus `reveal`); always empty at first — the saved password is never shown; 8–63 characters, or none for an open network (*8 TO 63 CHARACTERS · OR NONE* otherwise) | ⇧ capitals · *123* digits and signs · *#+=* more signs · SPACE · **DONE** |
+| **CONNECT TO** | the name and *PASSWORD · 11 CHARACTERS* / *OPEN NETWORK · NO PASSWORD* · *REPLACES THE NETWORK SAVED NOW*; footer *SAVED ON THE MACHINE* · *THE STOCK UI USES IT TOO* | BACK · **CONNECT** |
+
+BACK on the keyboard or on CONNECT TO returns to the list. After CONNECT the view is over SYSTEM again (its BACK goes to
+SYSTEM, not to the list).
+
+**The name is never typed:** it comes from the list, so a hidden network (one that does not broadcast its name) cannot
+be set here. The keyboard's Wi-Fi layout types all 95 printable ASCII characters and keeps spaces as typed (no
+trimming). Names keep lower case, with a dotted zero so `0` and `O` differ; a character the font lacks shows as one `?`
+(the name keeps its bytes, e.g. UTF-8: *Café* is shown as *Caf?* and saved as `Café`).
+
+**The reasons** under the state line: *THE NETWORK REFUSED THE PASSWORD* (the supplicant's handshake starts and never
+completes), *NETWORK NOT FOUND · CHECK THE NAME* (only scanning for 15 s), *NO WI-FI MODULE · WLAN0 DID NOT APPEAR*
+(the vendor's init script ran and made no `wlan0`; DIAGNOSTICS' NET line says *NO WLAN0* too), *WI-FI DID NOT START ·
+TRYING AGAIN*, *JOINED · WAITING FOR AN ADDRESS*, and from the config itself *THE SAVED PASSWORD IS NOT VALID* /
+*THE SETTINGS FILE CANNOT BE READ*. While connected: *THE STOCK UI USES THE SAME NETWORK*.
+
+**Rules.**
+
+- **CONNECT** writes `ssid`, `password` and `wifionoff` = 1 to `config.json` in **one** write through the settings save
+  path (backups, tmp → verify → rename, `config_writes.log`, RESTART_NEEDED). Every other byte is kept; the strings are
+  escaped as cJSON escapes them. A config without the keys (rebuilt after the stock UI's factory reset) gets them as the
+  last top-level keys, in cJSON's layout. A config with the key twice is refused and left untouched.
+- **The config write log never holds the password or the name** — only their lengths (`wifi ssid(9 bytes) password(11 bytes)
+  wifionoff 1->1`). The network guard's own log in `/tmp` (RAM, lost at power-off) names the network it joins, as it
+  did before, never the password. The typed copy of the password is wiped from memory once it is saved or abandoned.
+- **Then the network guard applies it at once:** `wpa_supplicant.conf` is written from the new values and the running
+  `wpa_supplicant` is told to `RECONFIGURE` over its control socket (`/tmp/wifi/run/wpa_supplicant/wlan0`) — never
+  killed, never signalled. The old address is replaced by `udhcpc` once the new network is joined. With Wi-Fi off or no
+  supplicant running, the bring-up starts at once instead of at the 30 s recheck. RECONFIGURE waits up to 1 s for its
+  answer; a supplicant that does not answer is left alone (logged) and asked again every 3 s, five times in all; after
+  that the new network applies at the next start. Every command is sent without blocking from its own client socket, so a
+  hung supplicant can never stall the screen or the controller link.
+- **No frame goes to the controller.** Read-only mode shows the view with BACK only and *READ-ONLY MODE*.
+- **The list** asks the same control socket: `SCAN_RESULTS` at once (the supplicant's cache), `SCAN`, then
+  `SCAN_RESULTS` once a second until the scan has reported (6 s), and a new `SCAN` every 15 s — only while the list is
+  on screen. One row per name (the strongest access point); hidden networks are left out; the SSID column's escapes
+  (`\xNN`, `\"`, `\\`) are undone. Rows keep their place once shown (a network seen later is added at the end), so
+  the list never moves under a finger. A scan while connected interrupts the connection for a moment; that is the
+  supplicant's own scan.
+- **No supplicant, no list:** on a Meraki+ boot the network guard starts `wpa_supplicant` only for a valid saved network
+  with Wi-Fi on. When none is running, opening the list asks for one at once: with a saved network the normal bring-up
+  (its retry wait skipped); with none saved (after the stock UI's factory reset), Wi-Fi off or an unusable password, a
+  **scan-only start** — the same steps as stock's `MI_WLAN_Init` / `MI_WLAN_Open` (the init script if `wlan0` is
+  missing, `ifconfig wlan0 up`, `wpa_supplicant`) with a `wpa_supplicant.conf` that has the global lines and **no
+  network**, and no `udhcpc`. Nothing is joined and `config.json` is not touched; the supplicant is left running when
+  the list is closed (it is idle without a network). CONNECT then writes the network into the conf and `RECONFIGURE`s
+  that same supplicant. Nothing is started while the list is not open.
+- **Only WPA/WPA2-PSK and open networks can be saved:** the conf file holds `key_mgmt=WPA-PSK` or `NONE`, as stock's.
+  A WPA2/WPA3 transition network is WPA2-PSK and is offered.
+- A name with bytes outside printable ASCII goes into `wpa_supplicant.conf` in hex (`ssid=436166c3a9…`), as
+  `wpa_config_write_string` writes it.
+- The view polls the supplicant's `STATUS` once a second while it is open, and only then.
+
+Self-test sections *SYSTEM > WI-FI* (the writer, the log, the rules, RECONFIGURE on a healthy stack, the bring-up with
+Wi-Fi off, each reason) and *SYSTEM > WI-FI on screen* (the row, the view, the list: cache, scan, order, one row per
+name, hidden and unsupported networks, rescans, BACK; the password keyboard: every printable character, the `*` field;
+CONNECT from the list with an open and a UTF-8 network, the limit, no supplicant, read-only), the scan-only start (no
+network saved; Wi-Fi off) and CONNECT on it; scenarios `wifi_setup` and `wifi_first_setup` (a cold boot after a
+factory reset). **Not yet verified on a machine.**
+
+## 32. Dial-in (unreleased)
+
+The rules are in [dial-in.md](dial-in.md); this is where they show. Dial-in never gets a screen of its own in the way
+of a shot: it speaks on the result that is already there, and everything else is one tap further.
+
+**The journey.**
+
+1. **Pull a shot.** Nothing to set up; DIAL-IN MODE is ASK FIRST out of the box.
+2. **The result says it** (§24). The small TIME label over the shot time becomes a pill with the verdict and the one
+   thing to do: *FAST · 2 FINER ›*, *SLOW · DOSE −0.2 G ›*, *PULL ONE MORE ›* (a first, middling miss: nothing changes
+   yet), *ON TARGET · TASTE? ›*. Amber when something should change,
+   green when on target. The sub-line (*DOSE 18.5 G · 1:2.0*) and everything else stay as they are. A shot that does
+   not count says *NOT COUNTED* on the pill (the card says why); a brew by time shows the plain result.
+3. **A tap on the pill or the time opens the dial-in card** (below). Tapping nothing is fine too: the advice is
+   remembered.
+4. **Turn the grinder.** While the dial is not where the hint says, HOME at rest shows *SET GRINDER TO 13 ›* (in the
+   bean pill's place without a bean, as a line under it with one), the GRIND page's ruler carries the tab *DIAL-IN 13*
+   instead of the tag's *TRY 10–14*, and the bean card says how many steps. All of them follow the dial live and go
+   away when it is there.
+5. **Next shot** — and so on, until GOOD.
+
+**The card** (SYSTEM view `dial`; back chevron on top, also BREW › DIAL-IN):
+
+| y | What |
+|---|---|
+| 72 | *DIAL-IN · <bean>* (*NO PRESET* without one) |
+| 92 | the advice, big: *1 FINER →*, *DOSE +0.2 G*, *WEIGHT +2 G*, *TEMP +1°*, *ON TARGET*, *DIALLED IN*, *PULL ONE MORE*, *NOT COUNTED*. The arrow points the way the ruler's marker has to move (FINE is right, as on the hopper) |
+| 124 | *23.9 S · TARGET 28.0 S* |
+| 150–215 | **the time ruler**: target ± 10 s, a tick per second, the green band = on target, the green line = the target, dots = the bean's earlier shots (green = tasted GOOD), the tab = this shot (amber outside the band) |
+| 234 | *HOW DID IT TASTE?* — or what the answer means: *SOUR: MORE WATER CONTACT*, *BITTER: LESS WATER CONTACT* |
+| 249 | **SOUR · GOOD · BITTER**. One can be lit; tapping it again takes it back. Dim on a shot that does not count |
+| 302 | what changes, as from > to: *DOSE 18.5 > 18.7 G · TAP APPLY* (amber), *· DONE* (green) once applied, *GRINDER 16 > 15*, or a note (*GET THE TIME RIGHT FIRST*, *THE GRINDER IS AT ITS END*, *THIS SHOT IS THE TARGET NOW*) |
+| 317 | **APPLY** (amber, only when something waits), then **UNDO · DONE**; **TO PRESET** when the bean is dialled in and its preset differs (dial-in.md §6); otherwise **DONE** |
+| 377 | *RESET DIAL-IN* — two taps (*TAP AGAIN TO RESET*): the bean's trims, target and shots are forgotten |
+
+**ASK FIRST and AUTO** differ in one thing: in AUTO a dose, weight or temperature change is already applied when the
+card opens (UNDO · DONE), and the pill on the result says what was done. The grinder is a hint in both.
+
+**Rows.** BREW gets three rows after HEAD TEMP: DIAL-IN (opens the card; second line: the bean's state — *NO SHOTS
+YET*, *LAST SHOT 23.9 S*, *SET GRINDER TO 13*, *DIALLED IN*), DIAL-IN MODE and TARGET TIME.
+
+**Why it is laid out this way.** The verdict belongs next to the number it judges, so it sits on the shot time
+instead of in a new place. The card answers three questions top to bottom: what happened (ruler), what did you think
+(taste), what now (change + button). The ruler is the same idiom as the grind size ruler (§26), so *finer* points the
+same way everywhere.
+
+Self-test section *dial-in*: the advice table, the levers' turn order and limits, the layer and its frames, ASK FIRST
+vs AUTO, UNDO, a row saved by the user, the bean switch, TO PRESET, RESET, the file (round trip, bad values), the
+rows, the pills and the hit targets. Scenarios: `dial_in_hint`, `dial_in_auto_dose`, `dial_in_taste`, `dial_in_preset`.

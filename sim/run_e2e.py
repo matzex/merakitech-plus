@@ -362,7 +362,7 @@ class ScenarioRun:
             "MERAKIPLUS_SIM_CTRL": str(self.ui_ctrl_path),
             "MERAKIPLUS_CONFIG": str(self.cfg_path),
             "MERAKIPLUS_BAKDIR": str(self.sandbox / "customer" / "bak"),
-            # UI language file ("en"/"da"); missing file = fallback EN
+            # UI language file ("en"/"da"/"de"); missing file = fallback EN
             "MERAKIPLUS_LANGFILE": str(self.lang_path),
             "MERAKIPLUS_NOGRAB": "1",
             "MERAKIPLUS_NOBL": "1",
@@ -1356,7 +1356,7 @@ def main():
                          "exists — oracle run with the REF profile")
     ap.add_argument("--reports-dir", default=str(REPORTS))
     ap.add_argument("--keep-sandbox", action="store_true")
-    ap.add_argument("--ui-lang", choices=["en", "da"],
+    ap.add_argument("--ui-lang", choices=["en", "da", "de"],
                     help="merakiplus's UI language (written to the sandbox's language file; default: no file = English)")
     ap.add_argument("--ui-profile", help="profile w/ overrides (default: sim/sim_ui_profile-ui.json "
                                          "[empty] for the SIM build, sim/sim_ui_profile-ref.json for the reference client)")
@@ -1387,7 +1387,7 @@ def main():
         names = [n for n in quick if n in scens] if args.all or not args.scenario else names
         if not args.ui_lang:
             args.ui_lang = "en"
-        print(f"[e2e] QUICK dev mode: {len(names)} core scenarios, one language (en). "
+        print(f"[e2e] QUICK dev mode: {len(names)} core scenarios, one language ({args.ui_lang}). "
               f"Full suite = CI/CD / final milestone.")
     if args.scenario and args.scenario not in scens:
         print(f"unknown scenario: {args.scenario} (use --list)", file=sys.stderr)

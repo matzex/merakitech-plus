@@ -191,7 +191,7 @@ Play mode relies on these additions to the other sim files (all backward compati
 * **The reference client's button layout** is not merakiplus's real layout. Against the SIM build, play
   uses the real touch targets from ctrl `layout`; against the reference client its own layout. Direct
   click/hold on the fb always works (it is just touch coordinates).
-* **Language:** merakiplus's UI language lives in its own file (`"en"`/`"da"`, `MERAKIPLUS_LANGFILE`),
+* **Language:** merakiplus's UI language lives in its own file (`en`, `da` or `de`, `MERAKIPLUS_LANGFILE`),
   not in config.json. Play writes the file; against the SIM build the UI is restarted automatically
   (the file is loaded at boot). **Danish is not among the stock UI's 11 languages** (config index
   0..10 = EN/DE/FR/IT/ES/PL/AR/简中/繁中/KO/JA) — the stock language row is config-only and does not
