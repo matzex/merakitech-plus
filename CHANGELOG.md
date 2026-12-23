@@ -15,6 +15,7 @@ All notable changes to Meraki+. All dates are 2026.
 - GOOD keeps that shot as target
 - Kept per preset; TO PRESET saves
 - Bag history and shot comparison
+- Browse bags from PRESETS
 - BREW: DIAL-IN MODE, TARGET TIME
 - German display language
 - More reliable auto off

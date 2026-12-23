@@ -661,6 +661,10 @@ unchanged. Background: [docs/presets-spec.md](../docs/presets-spec.md) §4–§7
   `delete` (UPDATE and DELETE need two taps, the second ≥ 400 ms after the first); the write view `cancel` or `done`
   (one button), else `replace`|`undo` and `keep`|`done` (as drawn: 184 px wide on the replace question); HOME `presets` (the pill, or
   the round button beside the bean / cleaning pill; whenever HOME is at rest); SYSTEM row `presets`.
+* **Preset history** (`preset_history`). On `pcard`, `shown.scroll` and `shown.scroll_max` are pixel offsets.
+  If there is bag data, `bags` jumps to the end and `recipe_top` returns to the top. Visible rows with shots expose
+  `bag_0` (current) and `bag_1` through `bag_3` (newest archive first). Their read-only charts report the selected
+  preset's lot and shot. The active bean stays unchanged. Closing the chart preserves the scroll position.
 * **Scenarios** (all `ui_only`): `presets_collect` (24 s, 38 checks), `presets_delete` (30 s, 30 checks),
   `presets_edit` (24 s, 34 checks: keyboard, number, pick list, nothing reaches the machine) and `presets_write_chain`
   (30 s, 29 checks: the real helper's fake-reader TEST build behind `sim/fixtures/nfc/nfc_sim.py` writes, reads back and

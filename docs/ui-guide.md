@@ -650,6 +650,11 @@ them to a tag that works on any Meraki, the original UI included.
   machine. *TAG SPACE* appears from 80 % (*TAG ALMOST FULL* in amber from 90 %). **APPLY** sets the recipe exactly like
   tapping its tag (*APPLY EDIT* after you changed the active one). **MORE:** *UPDATE FROM MACHINE* (shows the machine's
   numbers; tap twice, grey when nothing would change), *MAKE A COPY*, *DELETE* (tap twice; your tags stay as they are).
+* **Bags and history.** If the preset has bag data, swipe up on the recipe or tap the down arrow below **MORE**.
+  The coffee name stays visible. Each row gives the bag number, opening date (or roast date if opening is unknown),
+  last good grind when available and number of saved shots. Tap a row with shots to open the graph and compare
+  shots across bags. Back returns to the same position. Tap **RECIPE** to jump to the top. Browsing works even
+  with no active coffee and leaves the applied recipe unchanged.
 * No empty rim gauge: the outer ring is drawn on these screens only when it shows something (a number in its range,
   the hold, the write).
 * **WRITE TAG** (a name and a flavour are needed): when one is missing the button says so (*+ FLAVOUR*) and a tap

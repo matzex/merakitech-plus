@@ -2429,6 +2429,9 @@ enum { K0=0, KT, KSUB, KLAB, KCHIP, KBTN, KBTNS, KTITLE, KPSUB, KSPL, KDL, KDV, 
  X(TX_BAG_CURRENT, K0, "ACTIVE", "AKTIV") \
  X(TX_BAG_VSGOOD, K0, "COMPARE WITH GOOD", "SAMMENLIGN MED GOD") \
  X(TX_BAG_COUNT, K0, "%d SHOTS", "%d SHOTS") \
+ X(TX_PC_RECIPE, K0, "RECIPE", "OPSKRIFT") \
+ X(TX_PC_BAGS, K0, "BAGS", "POSER") \
+ X(TX_PC_LOG, K0, "BAGS · HISTORY", "POSER · HISTORIK") \
  X(TX_BAG_SHOT, K0, "SHOT %d OF %d", "SHOT %d AF %d") \
  X(TX_BAG_UNRATED, K0, "UNRATED", "IKKE BEDØMT") \
  X(TX_BAG_CMP, K0, "COMPARE", "SAMMENLIGN") \
@@ -6010,7 +6013,7 @@ enum { PG_HOME=0, PG_GRIND, PG_BREW, PG_WATER, PG_STEAM, PG_SYS, PG_DIAG, PG_LOG
 #define PG_T0 PG_GRIND     /* first list page (page = PG_T0 + SET[].tier) */
 enum { T_NONE=0, T_ACT0, T_ACT1, T_ACT2, T_ACT3, T_STOP, T_MINUS, T_PLUS, T_SAVE, T_CANCEL, T_START, T_DIAG, T_GRAPH, T_PULL, T_BACK, T_STOPS, T_STEAMH, T_ALT, T_SRX, T_BEAN, T_BEANX, T_DATE, T_WH0, T_WH1, T_WH2, T_CLEANH, T_LOG, T_PRESETS, T_OTAI, T_DIAL, T_DIALH, T_DRESET, T_ROW0=32,
        T_DT0=96, T_DT1, T_DT2, T_PNAME=100, T_PROAST, T_PDET, T_PT0, T_PT1, T_PT2, T_PT3, T_PWRITE, T_PAPPLY, T_PMORE, T_PM0, T_PM1, T_PM2, T_KREV, T_KEY0=120, T_KEYN=T_KEY0+40,
-       T_BAG, T_HISTORY, T_OPENED, T_NEWBAG, T_ARCHIVE, T_BEGINBAG, T_COMPARE, T_RECIPE, T_RESTORE, T_PICK, T_PAIR, T_DONEPAIR, T_OLDER, T_NEWER, T_SHOT0, T_LOT0=T_SHOT0+DI_NS };   /* rows: T_ROW0 .. T_ROW0+ROW_MAX-1 (< 100). T_P*: the preset card, T_PM*: its MORE menu, T_KEY0..: the on-screen keyboard's keys */   /* T_OTAI: SWITCH's "UPDATING STOCK?" pill */   /* v6.11: T_PULL (HOME -> SYSTEM), T_BACK (close chevron); v6.17: T_START (a feature page's START), T_DIAG (HOME's error/offline hint -> DIAGNOSTICS); v6.20: T_STEAMH (HOME's HOLD · STEAM during a brew); OTA phase 3: T_ALT (UPDATES' AT NEXT START); issue #15: T_SRX (the result's ✕) */
+       T_BAG, T_HISTORY, T_OPENED, T_NEWBAG, T_ARCHIVE, T_BEGINBAG, T_COMPARE, T_RECIPE, T_RESTORE, T_PICK, T_PAIR, T_DONEPAIR, T_OLDER, T_NEWER, T_SHOT0, T_LOT0=T_SHOT0+DI_NS, T_PC_BAGS=T_LOT0+BAG_ARCHIVE+1 };   /* rows: T_ROW0 .. T_ROW0+ROW_MAX-1 (< 100). T_P*: the preset card, T_PM*: its MORE menu, T_KEY0..: the on-screen keyboard's keys */   /* T_OTAI: SWITCH's "UPDATING STOCK?" pill */   /* v6.11: T_PULL (HOME -> SYSTEM), T_BACK (close chevron); v6.17: T_START (a feature page's START), T_DIAG (HOME's error/offline hint -> DIAGNOSTICS); v6.20: T_STEAMH (HOME's HOLD · STEAM during a brew); OTA phase 3: T_ALT (UPDATES' AT NEXT START); issue #15: T_SRX (the result's ✕) */
 static void sr_dismiss(ms_t now);    /* issue #15: the result's ✕ (defined at the result tracking, before ui_update) */
 static int clean_hint_shown(void);
 static int diag_hint_shown(void);    /* HOME's error/offline hint is on screen (the chart field is empty) -> it is the tap target for DIAGNOSTICS */
@@ -6229,7 +6232,9 @@ static int page_parent(int pg){ return pg==PG_DIAG?diag_from:(pg==PG_PRESETS?pr_
 #define DG_ABOUT (DG_NFC+28+3*DG_P+10)       /* heading of the ABOUT block (UI language, wordmark, tagline) */
 #define DG_BOTTOM (DG_ABOUT+76+24+11+22)
 static float log_bottom(void);
+static float pcard_max(void);
 static float scroll_max(int pg){
+    if(pg==PG_PCARD) return pcard_max();
     if(pg==PG_DIAG) return DG_BOTTOM-(LIST_VY1-14);
     if(pg==PG_LOG){ float m=log_bottom()-(LIST_VY1-14); return m>0?m:0; }   /* the CHANGELOG page */
     if(!pg_list(pg)) return 0;
@@ -6482,7 +6487,7 @@ static int di_pending(void); static void di_apply(int on); static int di_preset_
 static int card_grind(void); static void dte_open(ms_t now); static void dte_save(int tag,ms_t now); static void dte_close(ms_t now); static void dte_tap(int c,int y); static void bean_exit(ms_t now); static int bean_pill(Rect*r); static int presets_pill(Rect*r); static int presets_btn(Rect*r);
 static struct { char ssid[40], psk[68]; int list; } wz;   /* issue #52: SYSTEM › WI-FI's wizard (list = it started on the network list) */
 static void wf_scrub(void);
-static struct { int slot,sel,other,ref,manual,via,date_parent,opened,local; Bag draft; } bagui={.date_parent=X_TAG};
+static struct { int slot,sel,other,ref,manual,via,date_parent,opened,local,preset; Bag draft; } bagui={.date_parent=X_TAG};
 static int bag_page(void){ return xsel>=X_BAG&&xsel<=X_PICKSHOT; }
 static int bag_hit(int x,int y);
 static void bag_action(int t,ms_t now);
@@ -6493,6 +6498,7 @@ static void boot_poll(ms_t now){ boot_refresh(); bs.t=now; x_pending=restart_pen
 static int sw_ota_pill(void);
 static void wf_enter(void);
 static void sys_open(int x,ms_t now){
+    if(x<X_BAG||x>X_PICKSHOT) bagui.preset=0;
     boot_poll(now);
     if(x==X_WIFI) wf_enter();                     /* issue #52: a fresh read of the saved network; a half-typed password is wiped */
     memcpy(snapA,canvas,(size_t)W*H*4);
@@ -6500,6 +6506,7 @@ static void sys_open(int x,ms_t now){
     memcpy(snapB,canvas,(size_t)W*H*4); fade_to(now,200);
 }
 static void sys_close(ms_t now){
+    bagui.preset=0;
     memcpy(snapA,canvas,(size_t)W*H*4);
     view=V_MAIN; xsel=-1; x_back=-1; x_from_switch=0; static_dirty=1; act.gkind=-1; arc_targets(now); compose(now);
     memcpy(snapB,canvas,(size_t)W*H*4); fade_to(now,200);
@@ -6978,7 +6985,7 @@ __attribute__((unused)) static const char*const WV_KEY[]={"wait","verify","writi
 #define WV_HOLD_MS 1500           /* HOLD · REPLACE */
 static struct { int st, n, of, sent, repl, why, had, tgt, rd; ms_t t0; char id[12], uid[24], pid[12], npid[12], err[12], kind[8], howner[12]; LibTag hline; NfcCard tc; } wv;
 /* the preset card (PG_PCARD): the chevron · tag line · NAME · ROASTER · the details (2 lines) · DOSE YIELD TEMP GRIND · tag space ·
- * WRITE TAG | APPLY · MORE · footer */
+ * WRITE TAG | APPLY · MORE · bag history · fixed scroll hint. The name and roaster stay pinned. */
 #define PC_TAG_Y 52
 #define PC_NAME_Y 70
 #define PC_ROAST_Y 104
@@ -6988,7 +6995,26 @@ static struct { int st, n, of, sent, repl, why, had, tgt, rd; ms_t t0; char id[1
 #define PC_SPACE_Y 248
 #define PC_BTN_Y 284
 #define PC_MORE_Y 342             /* the MORE pill: 42 high */
+#define PC_TOP 126
+#define PC_BOTTOM 392
 #define PC_FOOT_Y 396
+#define PC_BAG_Y 448
+static const DiBean* pcard_bean(void){
+    const Bean*b=pe_b(); return b?di_find(b->id):NULL;
+}
+static float pcard_max(void){
+    const DiBean*b=pcard_bean();
+    if(!b||(!b->archived&&!bag_used(b,b->bag.roast))) return 0;
+    /* Stop between recipe controls, so short lists never leave half a button
+     * or a sliver of a tile under the pinned header. */
+    if(!b->archived) return PC_SPACE_Y-PC_TOP;
+    if(b->archived==1) return PC_MORE_Y-4-PC_TOP;
+    if(b->archived==2) return PC_MORE_Y+50-PC_TOP;
+    return PC_BAG_Y+b->archived*ROW_P+ROW_H-(PC_BOTTOM-4);
+}
+static int pcard_scroll(void){ return (int)lroundf(clampf(scroll[PG_PCARD],0,pcard_max())); }
+static int pcard_at_end(void){ return pcard_max()>0&&pcard_scroll()>=pcard_max()-1; }
+static void pcard_history(int slot,ms_t now);
 #define PC_TAG_R  R(CX-160,PC_TAG_Y-4,320,16)                                   /* rows 48..63: the F_XS glyphs end at 63 */
 #define PC_NAME_R R(64,PC_NAME_Y-6,352,PC_ROAST_Y+22-(PC_NAME_Y-6))             /* from 64 (its pressed fill's top): it must not repaint the tag line's last rows */
 #define PM_X0 72
@@ -7001,11 +7027,19 @@ static int pcard_hit(int x,int y){
     if(in_r(x,y,CX-80,6,160,44)) return T_BACK;
     if(in_r(x,y,70,PC_NAME_Y-6,340,36)) return T_PNAME;
     if(in_r(x,y,90,PC_ROAST_Y-6,300,26)) return T_PROAST;
+    if(pcard_max()>0&&in_r(x,y,128,PC_BOTTOM,224,60)) return T_PC_BAGS;
+    if(y<PC_TOP||y>=PC_BOTTOM) return T_NONE;
+    y+=pcard_scroll();
     if(in_r(x,y,72,PC_DET_Y-6,336,46)) return T_PDET;
     for(int k=0;k<4;k++){ Rect r=pc_tile_r(k); if(in_r(x,y,r.x0-3,r.y0,r.x1-r.x0+6,r.y1-r.y0+4)) return T_PT0+k; }
     if(in_r(x,y,100,PC_BTN_Y-6,136,60)) return T_PWRITE;
     if(in_r(x,y,244,PC_BTN_Y-6,136,60)) return T_PAPPLY;
     if(in_r(x,y,140,PC_MORE_Y-4,200,50)) return T_PMORE;
+    const DiBean*b=pcard_bean();
+    if(b) for(int i=0;i<=b->archived;i++){
+        const Bag*v=i?&b->past[i-1]:&b->bag;
+        if(v->n&&in_r(x,y,72,PC_BAG_Y+i*ROW_P,336,ROW_H)) return T_LOT0+i;
+    }
     return T_NONE;
 }
 #define WV_D 50   /* the write view (all but the replace question) sits this much lower than a standard sheet: room for the machine */
@@ -7141,6 +7175,10 @@ static void activate(int t,ms_t now){
     if(t==T_CLEANH){ clean_open(now); return; }                                      /* issue #25: the reminder on HOME -> the cleaning view (it closes back to HOME) */
     if(t==T_LOG){ log_open(now); return; }                                           /* SYSTEM › UPDATES › CHANGELOG */
     if(t==T_BACK&&view==V_MAIN){ nav_back(now); return; }                            /* a page's header chevron */
+    if(view==V_MAIN&&page==PG_PCARD){
+        if(t==T_PC_BAGS){ scroll[page]=pcard_at_end()?0:pcard_max(); return; }
+        if(t>=T_LOT0&&t<=T_LOT0+BAG_ARCHIVE){ pcard_history(t-T_LOT0,now); return; }
+    }
     if(t>=T_PNAME&&t<=T_PMORE){ switch(t){                                           /* the preset card: every line and number is a tap target */
         case T_PNAME: kb_open(CT_N1,0,PG_PCARD,now); break; case T_PROAST: kb_open(CT_N2,0,PG_PCARD,now); break;
         case T_PDET: nav_open(PG_PDET,now); break; case T_PWRITE: if(nb_seen()) wv_open(now); else { nb.next=1; x_back=-1; sys_open(X_NFCB,now); } break; case T_PAPPLY: pe_apply(now); break; case T_PMORE: pm_open(now); break;
@@ -8048,7 +8086,11 @@ static void tag_apply_start(const NfcCard*c,int clear,int restore,ms_t now){
 }
 static void tag_apply_begin(const NfcCard*c,int clear,ms_t now){ tag_apply_start(c,clear,0,now); }
 /* Bean card subpages. Edits on NEW BAG are a draft until START, including both wheels. */
-static DiBean* bag_bean(void){ return tagl.on&&tagl.card.lib[0]?di_find(tagl.card.lib):NULL; }
+static int bag_browsing(void){ return bagui.preset&&page==PG_PCARD&&view==V_SYS&&bag_page(); }
+static DiBean* bag_bean(void){
+    if(bag_browsing()){ const Bean*b=pe_b(); return b?di_find(b->id):NULL; }
+    return tagl.on&&tagl.card.lib[0]?di_find(tagl.card.lib):NULL;
+}
 /* Slot 0 is the active bag. Both selections are scoped to this preset. */
 static const Bag* bag_at(const DiBean*b,int slot){
     if(!b||slot<0||slot>b->archived) return NULL;
@@ -8058,6 +8100,13 @@ static const Bag* bag_at(const DiBean*b,int slot){
  * number, even when the oldest bag drops out. Global lot IDs stay independent. */
 static unsigned bag_number(const DiBean*b,int slot){
     return bag_at(b,slot)?b->older_bags+(unsigned)(b->archived+1-slot):0;
+}
+/* Consult the selected preset without applying its recipe or touching its last-used time. */
+static void pcard_history(int slot,ms_t now){
+    const Bag*v=bag_at(pcard_bean(),slot);
+    if(!v||!v->n||tagap.active) return;
+    bagui.preset=1; bagui.manual=0; bagui.slot=slot; bagui.sel=v->n-1;
+    sys_open(X_HISTORY,now);
 }
 static int bag_selectable(const DiBean*b,int slot){
     const Bag*v=bag_at(b,slot);
@@ -8082,7 +8131,7 @@ static int bag_parent(void){
     switch(xsel){
     case X_DATE: return bagui.date_parent;
     case X_NEWBAG: case X_ARCHIVE: return X_BAG;
-    case X_HISTORY: return bagui.slot?X_ARCHIVE:X_TAG;
+    case X_HISTORY: return bag_browsing()?-1:bagui.slot?X_ARCHIVE:X_TAG;
     case X_PICKLOT: return X_HISTORY;
     case X_PICKSHOT: return X_PICKLOT;
     case X_COMPARE: return bagui.manual?X_PICKSHOT:X_HISTORY;
@@ -8091,7 +8140,9 @@ static int bag_parent(void){
     }
 }
 static void bag_back(ms_t now){
-    tcv.t0=now; dte.drag=-1; sys_open(bag_parent(),now);
+    int parent=bag_parent();
+    if(parent<0){ sys_close(now); return; }
+    tcv.t0=now; dte.drag=-1; sys_open(parent,now);
 }
 static int bag_point(int n,int i){ return n<=1?254:114+(280*i)/(n-1); }
 static int bag_can_restore(const DiBean*b){
@@ -8124,11 +8175,11 @@ static int bag_hit(int x,int y){
             int good=bag_good_index(v);
             if(in_r(x,y,112,348,256,47)&&good>=0){
                 if(sel!=good) return T_COMPARE;
-                if(!bagui.slot&&bag_can_restore(b)) return T_RECIPE;
+                if(!bag_browsing()&&!bagui.slot&&bag_can_restore(b)) return T_RECIPE;
             }
         }
     } else if(xsel==X_COMPARE&&in_r(x,y,104,357,272,48)){
-        if(bagui.manual||bagui.slot) return T_DONEPAIR;
+        if(bag_browsing()||bagui.manual||bagui.slot) return T_DONEPAIR;
         if(bag_can_restore(b)) return T_RECIPE;
     }
     else if(xsel==X_RECIPE&&bag_can_restore(b)&&in_r(x,y,102,357,276,48)) return T_RESTORE;
@@ -8221,6 +8272,7 @@ static void bag_action(int t,ms_t now){
         if(!bagui.manual){ bagui.other=bagui.slot; bagui.ref=bag_good_index(bag_view(b)); }
         sys_open(X_COMPARE,now); return;
     }
+    if(bag_browsing()) return; /* No recipe, date or bag writes from a preset history. */
     if(t==T_RECIPE&&!bagui.slot){ bagui.via=xsel; sys_open(X_RECIPE,now); return; }
     if(t==T_RESTORE&&!bagui.slot&&bag_can_restore(b)){
         const char*why=tag_guard(now);
@@ -8377,7 +8429,7 @@ static void nfc_step(ms_t now){
     { int sh=nfc_shown(); if(sh!=nfc.shown){ nfc.shown=sh; if(!sh&&sec_open==SEC_NFC) sec_open=-1; static_dirty=1; } }   /* the SYSTEM section appears / disappears */
     if(rdw.on&&!tagl.on) rdw_drop();                                 /* the bean ended (its last value was saved by hand) */
     if(rdw.on&&(now-rdw.t0>=RDW_MS||nfc.fd<0)) rdw_end(0,nfc.fd<0?"reader":"timeout",now);
-    if(view==V_SYS&&(((xsel==X_DATE||bag_page())&&!tagl.on)||((bag_page()||xsel==X_DATE||(xsel==X_TAG&&card_grind()))&&phase_active(phase_raw(now))))) sys_close(now);   /* an activity takes HOME; a cleared bean has no date */
+    if(view==V_SYS&&(((xsel==X_DATE||bag_page())&&!tagl.on&&!bag_browsing())||((bag_page()||xsel==X_DATE||(xsel==X_TAG&&card_grind()))&&phase_active(phase_raw(now))))) sys_close(now);   /* an activity takes HOME; a cleared bean has no date */
     if(view==V_SYS&&xsel==X_TAG&&card_grind()&&(card_off(now)||rdw.on||tch.down)) tcv.t0=now;   /* the 8 s run only while there is nothing left to do: the dial in range, no date waiting for the tag */
     if(view==V_SYS&&xsel==X_TAG&&(tcv.mode==CV_APPLIED||tcv.mode==CV_INFO)&&!tagap.active&&now-tcv.t0>=NFC_CARD_MS) sys_close(now);
     pe_step(now);
@@ -9037,7 +9089,7 @@ static void dl_peek(int what,uint32_t*dst,ms_t now){     /* draw the screen a dr
     if(what==PK_SYS){ page=PG_SYS; sec_open=-1; scroll[PG_SYS]=0; }
     else if(view==V_MAIN){ page=page_parent(page); if(page==PG_HOME) act.gkind=-1; }
     else if(view==V_DETAIL){ if(SET[sel].flags&SF_LOCAL) lang_set(SET[sel].val); view=V_MAIN; sel=-1; act.gkind=-1; }   /* a language preview goes back to the saved one */
-    else if(view==V_SYS){ if(xsel==X_DATE||bag_page()) xsel=bag_parent(); else if(x_back>=0&&(xsel==X_OTA||xsel==X_BOOTUI||xsel==X_NFCB)){ xsel=x_back; x_edit=x_orig=bs.flag; } else { view=V_MAIN; xsel=-1; x_from_switch=0; act.gkind=-1; } }
+    else if(view==V_SYS){ if(xsel==X_DATE||bag_page()){ xsel=bag_parent(); if(xsel<0) view=V_MAIN; } else if(x_back>=0&&(xsel==X_OTA||xsel==X_BOOTUI||xsel==X_NFCB)){ xsel=x_back; x_edit=x_orig=bs.flag; } else { view=V_MAIN; xsel=-1; x_from_switch=0; act.gkind=-1; } }
     static_dirty=1; arc_targets(now); compose(now);
     memcpy(dst,canvas,(size_t)W*H*4);
     view=v0; page=p0; sel=s0; xsel=x0; x_edit=xe0; x_orig=xo0; sec_open=so0; act.gkind=gk0; x_from_switch=xf0; scroll[PG_SYS]=sc0; garc=ga; parc=pa; lang_set(l0);
@@ -9837,7 +9889,7 @@ static void overlays_draw(ms_t now){
 }
 
 /* ================= page: HOME ================= */
-enum { W_CHIP=1, W_LABEL, W_HERO, W_SUB, W_CHART, W_STATS, W_ACT, W_FOOT, W_LIST, W_SCROLL, W_DHERO, W_DCHG, W_MINUS, W_PLUS, W_CANCEL, W_SAVE, W_DIAG, W_SPL, W_XNOTE, W_XFOOT, W_BYE, W_PULL, W_GRAB, W_BACKCH, W_OFF, W_CLOCK, W_LIVE, W_START, W_LOG, W_LOGB, W_PC_TAG, W_PC_NAME, W_PC_DET, W_PC_TILES, W_PC_SPACE, W_PC_BTNW, W_PC_BTNA, W_PC_MORE, W_PM0, W_PM1, W_PM2, W_SVZ, W_DRST };   /* W_PC_*: the preset card, W_PM*: its MORE menu */   /* v6.16: W_CLOCK = HOME's top line (clock / wordmark); v6.17: W_LIVE / W_START (a page's live line, START) */
+enum { W_CHIP=1, W_LABEL, W_HERO, W_SUB, W_CHART, W_STATS, W_ACT, W_FOOT, W_LIST, W_SCROLL, W_DHERO, W_DCHG, W_MINUS, W_PLUS, W_CANCEL, W_SAVE, W_DIAG, W_SPL, W_XNOTE, W_XFOOT, W_BYE, W_PULL, W_GRAB, W_BACKCH, W_OFF, W_CLOCK, W_LIVE, W_START, W_LOG, W_LOGB, W_PC_TAG, W_PC_NAME, W_PC_BODY, W_PM0, W_PM1, W_PM2, W_SVZ, W_DRST };   /* W_PC_*: the preset card, W_PM*: its MORE menu */   /* v6.16: W_CLOCK = HOME's top line (clock / wordmark); v6.17: W_LIVE / W_START (a page's live line, START) */
 /* latest chart scale (state JSON "chart" + selftest) */
 static struct { int mode,active,full,top,raw_max,disp_max,ticks,bticks,n,clip,na,wmax,wtop,pre_x; } cst;   /* wmax/wtop: weight line, mode 0; pre_x: the pre-infusion tick (-1 = none) */
 static int cmp_int(const void*a,const void*b){ int x=*(const int*)a,y=*(const int*)b; return (x>y)-(x<y); }
@@ -10187,7 +10239,7 @@ static void draw_scroll_ind(float content_h){
     if(W_begin(W_SCROLL,R(444,140,30,200),hi(hi(hi(H0,sc),(int)mx),page))){
         if(mx>0){
             arc_aa(CX,CY,228,1.4f,-22,22,C_SURF3,255);
-            float vis=(list_vy1(page)-LIST_VY0)/content_h, span=44*vis, a0=-22+(44-span)*(scroll[page]/mx);
+            float vis=(page==PG_PCARD?PC_BOTTOM-PC_TOP:list_vy1(page)-LIST_VY0)/content_h, span=44*vis, a0=-22+(44-span)*(scroll[page]/mx);
             arc_aa(CX,CY,228,1.6f,a0,a0+span,C_TXT2,255);
         }
         W_end();
@@ -10478,6 +10530,42 @@ static void pc_details(const NfcCard*c,char*d1,size_t n1,char*d2,size_t n2){   /
     if(!l&&c->t[CT_RL][0]&&rl>=1&&rl<=7) snprintf(d1,n1,"%s",TR(TAG_RL[rl]));          /* the roast only when nothing else says where it is from */
     tag_join(d2,n2,c,CT_F1,CT_F3);
 }
+static void bag_date(char*buf,size_t len,int day);
+static char bag_prefix(void);
+/* Same geometry and colours as the list of presets. Only bags with shots open. */
+static void pcard_bag_row(const DiBean*b,int i,int y){
+    const Bag*v=bag_at(b,i); int pr=pressed(T_LOT0+i);
+    rrect_g(72,y,336,ROW_H,16,pr?C_SURF3:C_SURF2,pr?C_SURF2:C_SURF,255);
+    char day[48],buf[96]; bag_date(day,sizeof day,v->opened?v->opened:v->roast);
+    snprintf(buf,sizeof buf,"%c%u · %s",bag_prefix(),bag_number(b,i),day);
+    fit_text(buf,F_S,208);
+    text_at(94,y+9,buf,F_S,v->n?C_TXT:C_TXT2,255);
+    if(!i) text_r(372,y+11,TR(TX_BAG_CURRENT),F_XS,C_OK,255);
+    int g=i?v->grind:bag_grind(b);
+    if(g){ snprintf(buf,sizeof buf,"%s %d",TR(TX_BAG_GRIND),g); text_at(94,y+30,buf,F_XS,C_TXT2,255); }
+    if(v->n==1) snprintf(buf,sizeof buf,"%s",TR(TX_BAG_ONE));
+    else snprintf(buf,sizeof buf,TR(TX_BAG_COUNT),v->n);
+    text_r(372,y+30,buf,F_XS,v->n?C_ACC:C_TXT3,255);
+    if(v->n) text_at(382,y+19,">",F_XS,C_TXT3,255);
+}
+/* Keep the original hint on unused presets. Tag warnings and provenance take
+ * priority over the shortcut label, without hiding its scroll affordance. */
+static void pcard_hint(const char*line,const char*src,int warn){
+    int has=pcard_max()>0, top=!pcard_scroll(), up=has&&pcard_at_end(), down=pressed(T_PC_BAGS);
+    uint32_t sig=hi(hi(hi(hs(hs(H0,line),src),ui_lang),warn),has+2*top+4*up+8*down);
+    if(!W_begin(W_XFOOT,R(70,PC_BOTTOM,340,64),sig)) return;
+    if(top){
+        text_c(CX,PC_FOOT_Y,has&&!warn?TR(TX_PC_LOG):line,F_XS,warn?C_WARN:has?C_TXT2:C_TXT3,255);
+        text_c(CX,PC_FOOT_Y+18,src,F_XS,C_TXT3,255);
+    } else if(up) text_c(CX,416,TR(TX_PC_RECIPE),F_XS,C_TXT2,255);
+    if(has){
+        int y=up?406:top&&src[0]?438:422, dy=up?-7:7;
+        uint32_t col=down?C_ACC:C_TXT2;
+        capsule(CX-9,y,CX,y+dy,1.5f,col,255);
+        capsule(CX,y+dy,CX+9,y,1.5f,col,255);
+    }
+    W_end();
+}
 static void draw_pcard(ms_t now){
     Bean*b=pe_b(); if(!b) return; const NfcCard*c=&b->c; int i=pe_i(); (void)now;
     draw_pback();
@@ -10497,52 +10585,71 @@ static void draw_pcard(ms_t now){
         W_end();
     }
     char d1[240], d2[200]; pc_details(c,d1,sizeof d1-4,d2,sizeof d2-4); int pd=pressed(T_PDET);
-    if(W_begin(W_PC_DET,R(66,PC_DET_Y-8,348,50),hi(hi(hs(hs(H0,d1),d2),pd),ui_lang))){   /* a row like the app's lists: the summary, a chevron */
-        rrect_g(72,PC_DET_Y-6,336,46,16,pd?C_SURF3:C_SURF2,pd?C_SURF2:C_SURF,255);
-        if(!d1[0]&&!d2[0]){ const char*ad=TR(TX_PR_ADDDET), *sp=strstr(ad," \xC2\xB7 "); float w=text_wf(ad,F_XS), x=CX-6-w/2;   /* "+ ORIGIN · " grey, "FLAVOURS" amber: the part a tag needs */
-            if(sp){ char a1[64]; size_t l=(size_t)(sp-ad)+4; if(l>=sizeof a1) l=sizeof a1-1; memcpy(a1,ad,l); a1[l]=0; text_at(x,PC_DET_Y+11,a1,F_XS,C_TXT2,255); text_at(x+w-text_wf(ad+l,F_XS),PC_DET_Y+11,ad+l,F_XS,c->t[CT_F1][0]?C_TXT2:C_ACC,255); }
-            else text_c(CX-6,PC_DET_Y+11,ad,F_XS,C_TXT2,255); }
-        else { fit_text(d1,F_XS,284); fit_text(d2,F_XS,284); int y=d1[0]&&d2[0]?PC_DET_Y+1:PC_DET_Y+11;
-            if(d1[0]){ text_c(CX-6,y,d1,F_XS,C_TXT2,255); y+=19; } if(d2[0]) text_c(CX-6,y,d2,F_XS,C_TXT2,255); }
-        text_at(386,PC_DET_Y+11,">",F_XS,C_TXT3,255);
-        W_end();
+    int jl=lib_json_len(c), pct=(jl*100+TAG_JSON_MAX-1)/TAG_JSON_MAX; uint32_t sc=pct>100?C_ERR:(pct>=90?C_WARN:C_TXT3);
+    char wf[120]; const char*why=lib_wcheck(c,wf,sizeof wf-4); int wok=!why, pw_=pressed(T_PWRITE), mtx=0, mis=why?pe_missing(c,&mtx):0;
+    int act=lib_is_active(i), linked=!act&&tagl.on&&!strcmp(tagl.card.lib,b->id), aok=!act&&!tagap.active, pa=pressed(T_PAPPLY);
+    const char*al=TR(act?TX_PR_B_ACTIVE:(linked?TX_PR_APPLYCHG:TX_TAG_B_APPLY));
+    char sl[96]; lib_src_line(i,sl,sizeof sl-4); fit_text(sl,F_XS,300); if(!b->nt) sl[0]=0;   /* without a tag the top line already says where it came from */
+    const char*l1=why&&!mis?wf:TR(TX_PR_HINT);   /* one thing to add: the button already says it */ char l1b[128]; snprintf(l1b,sizeof l1b-4,"%s",l1); fit_text(l1b,F_XS,320);
+    int off=pcard_scroll();
+    const DiBean*history=pcard_bean();
+    uint32_t sig=hi(hi(hi(hs(hs(H0,d1),d2),ui_lang),off),tch.down&&!tch.moved?tch.target:0);
+    sig=hi(hi(hi(hi(hi(hs(sig,al),pct),aok),wok),mis),mtx);
+    for(int k=0;k<4;k++) sig=hi(sig,pn_get(c,k));
+    if(history){
+        sig=hi(hi(sig,bag_number(history,0)),bag_grind(history));
+        for(int k=0;k<=history->archived;k++){
+            const Bag*v=bag_at(history,k);
+            sig=hi(hi(hi(hi(hi(sig,v->lot),v->opened),v->roast),v->n),v->grind);
+        }
     }
-    { uint32_t h=hi(H0,ui_lang); for(int k=0;k<4;k++) h=hi(hi(h,pn_get(c,k)),pressed(T_PT0+k));
-      if(W_begin(W_PC_TILES,R(57,PC_TILE_Y-2,366,PC_TILE_H+4),h)){
+    pcard_hint(l1b,sl,why&&!mis); draw_scroll_ind(pcard_max()+PC_BOTTOM-PC_TOP);
+    if(!W_begin(W_PC_BODY,R(54,PC_TOP,372,PC_BOTTOM-PC_TOP),sig)) return;
+    int det_y=PC_DET_Y-off, space_y=PC_SPACE_Y-off, btn_y=PC_BTN_Y-off, more_y=PC_MORE_Y-off;
+    if(det_y+40>PC_TOP){
+        rrect_g(72,det_y-6,336,46,16,pd?C_SURF3:C_SURF2,pd?C_SURF2:C_SURF,255);
+        if(!d1[0]&&!d2[0]){ const char*ad=TR(TX_PR_ADDDET), *sp=strstr(ad," \xC2\xB7 "); float w=text_wf(ad,F_XS), x=CX-6-w/2;   /* "+ ORIGIN · " grey, "FLAVOURS" amber: the part a tag needs */
+            if(sp){ char a1[64]; size_t l=(size_t)(sp-ad)+4; if(l>=sizeof a1) l=sizeof a1-1; memcpy(a1,ad,l); a1[l]=0; text_at(x,det_y+11,a1,F_XS,C_TXT2,255); text_at(x+w-text_wf(ad+l,F_XS),det_y+11,ad+l,F_XS,c->t[CT_F1][0]?C_TXT2:C_ACC,255); }
+            else text_c(CX-6,det_y+11,ad,F_XS,C_TXT2,255); }
+        else { fit_text(d1,F_XS,284); fit_text(d2,F_XS,284); int y=d1[0]&&d2[0]?det_y+1:det_y+11;
+            if(d1[0]){ text_c(CX-6,y,d1,F_XS,C_TXT2,255); y+=19; } if(d2[0]) text_c(CX-6,y,d2,F_XS,C_TXT2,255); }
+        text_at(386,det_y+11,">",F_XS,C_TXT3,255);
+    }
+    if(PC_TILE_Y+PC_TILE_H-off>PC_TOP){
         static const short TL[4]={TX_PR_T_DOSE,TX_PR_T_YIELD,TX_PR_T_TEMP,TX_PR_T_GRIND};
-        for(int k=0;k<4;k++){ Rect r=pc_tile_r(k); int p=pressed(T_PT0+k), w=r.x1-r.x0, cx=(r.x0+r.x1)/2; char v[16]; const char*u; uint32_t vc=pc_tile(c,k,v,sizeof v,&u);
+        for(int k=0;k<4;k++){ Rect r=pc_tile_r(k); r.y0-=off; int p=pressed(T_PT0+k), w=r.x1-r.x0, cx=(r.x0+r.x1)/2; char v[16]; const char*u; uint32_t vc=pc_tile(c,k,v,sizeof v,&u);
             rrect_g(r.x0,r.y0,w,PC_TILE_H,16,p?C_SURF3:C_SURF2,p?C_SURF2:C_SURF,232);
             char lb[24]; snprintf(lb,sizeof lb,"%s",TR(TL[k])); fit_text(lb,F_XS,w-8); text_c(cx,r.y0+10,lb,F_XS,C_TXT3,255);
             float vw=text_wf(v,F_M), uw=u[0]?text_wf(u,F_XS)+5:0; float x=cx-(vw+uw)/2; text_at(x,r.y0+28,v,F_M,vc,255);
             if(u[0]) text_at(x+vw+5,r.y0+28+(int)(FS[F_M].cap-FS[F_XS].cap),u,F_XS,C_TXT2,255); }
-        W_end(); } }
-    int jl=lib_json_len(c), pct=(jl*100+TAG_JSON_MAX-1)/TAG_JSON_MAX; uint32_t sc=pct>100?C_ERR:(pct>=90?C_WARN:C_TXT3);
-    if(W_begin(W_PC_SPACE,R(100,PC_SPACE_Y-3,280,29),hi(hi(H0,pct),ui_lang))){
+    }
+    if(space_y+24>PC_TOP){
         if(pct>=80){                                                                 /* only when the tag is getting full */
-            char sp[64]; snprintf(sp,sizeof sp,TR(pct>=90&&pct<=100?TX_PR_SPACEF:TX_PR_SPACE),pct); text_c(CX,PC_SPACE_Y,sp,F_XS,sc,255);
-            rrect(108,PC_SPACE_Y+19,264,4,2,C_SURF3,255); int fw=264*clampi(pct,0,100)/100; if(fw>0) rrect(108,PC_SPACE_Y+19,fw<4?4:fw,4,2,pct>100?C_ERR:(pct>=90?C_WARN:C_ACC),255); }
-        W_end(); }
-    char wf[120]; const char*why=lib_wcheck(c,wf,sizeof wf-4); int wok=!why, pw_=pressed(T_PWRITE), mtx=0, mis=why?pe_missing(c,&mtx):0;
-    if(W_begin(W_PC_BTNW,R(100,PC_BTN_Y-2,136,54),hi(hi(hi(hi(H0,wok),pw_),ui_lang),mis))){   /* ready: WRITE TAG · one thing to add: WRITE TAG / + IT (a tap opens it) · else dim (a tap says why) */
+            char sp[64]; snprintf(sp,sizeof sp,TR(pct>=90&&pct<=100?TX_PR_SPACEF:TX_PR_SPACE),pct); text_c(CX,space_y,sp,F_XS,sc,255);
+            rrect(108,space_y+19,264,4,2,C_SURF3,255); int fw=264*clampi(pct,0,100)/100; if(fw>0) rrect(108,space_y+19,fw<4?4:fw,4,2,pct>100?C_ERR:(pct>=90?C_WARN:C_ACC),255); }
+    }
+    if(btn_y+48>PC_TOP){
         if(mis&&!wok){ char wl[40]; snprintf(wl,sizeof wl,"+ %s",TR(mtx==TX_PF_F1?TX_PF_FLV:mtx)); fit_text(wl,F_XS,108);
-            draw_pill_btn(R(108,PC_BTN_Y,124,48),"",F_XS,C_SURF3,C_SURF2,C_TXT,pw_); text_c(170,PC_BTN_Y+9,TR(TX_PR_WRITE),F_XS,C_TXT,255); text_c(170,PC_BTN_Y+27,wl,F_XS,C_ACC,255); }
-        else draw_pill_btn(R(108,PC_BTN_Y,124,48),TR(TX_PR_WRITE),F_XS,wok?C_SURF3:C_SURF2,wok?C_SURF2:C_SURF,wok?C_TXT:C_DIS,pw_);
-        W_end(); }
-    int act=lib_is_active(i), linked=!act&&tagl.on&&!strcmp(tagl.card.lib,b->id), aok=!act&&!tagap.active, pa=pressed(T_PAPPLY);
-    const char*al=TR(act?TX_PR_B_ACTIVE:(linked?TX_PR_APPLYCHG:TX_TAG_B_APPLY));
-    if(W_begin(W_PC_BTNA,R(244,PC_BTN_Y-2,136,54),hi(hi(hi(hs(H0,al),aok),pa),act))){
-        if(aok) draw_pill_btn(R(248,PC_BTN_Y,124,48),al,F_XS,rgb(250,204,140),rgb(232,174,100),C_ACCD,pa);
-        else draw_pill_btn(R(248,PC_BTN_Y,124,48),al,F_XS,C_SURF2,C_SURF,act?C_OK:C_DIS,0);
-        W_end(); }
-    int pm_=pressed(T_PMORE);
-    if(W_begin(W_PC_MORE,R(CX-80,PC_MORE_Y-2,160,48),hi(hi(H0,pm_),ui_lang))){
-        rrect_g(CX-74,PC_MORE_Y,148,42,21,pm_?C_SURF3:C_SURF2,pm_?C_SURF2:C_SURF,225);
+            draw_pill_btn(R(108,btn_y,124,48),"",F_XS,C_SURF3,C_SURF2,C_TXT,pw_); text_c(170,btn_y+9,TR(TX_PR_WRITE),F_XS,C_TXT,255); text_c(170,btn_y+27,wl,F_XS,C_ACC,255); }
+        else draw_pill_btn(R(108,btn_y,124,48),TR(TX_PR_WRITE),F_XS,wok?C_SURF3:C_SURF2,wok?C_SURF2:C_SURF,wok?C_TXT:C_DIS,pw_);
+        if(aok) draw_pill_btn(R(248,btn_y,124,48),al,F_XS,rgb(250,204,140),rgb(232,174,100),C_ACCD,pa);
+        else draw_pill_btn(R(248,btn_y,124,48),al,F_XS,C_SURF2,C_SURF,act?C_OK:C_DIS,0);
+    }
+    if(more_y+42>PC_TOP){
+        int pm_=pressed(T_PMORE);
+        rrect_g(CX-74,more_y,148,42,21,pm_?C_SURF3:C_SURF2,pm_?C_SURF2:C_SURF,225);
         const char*m=TR(TX_PR_MORE); float mw=text_wf(m,F_XS), x=CX-(mw+30)/2;
-        for(int k=0;k<3;k++) disc(x+3+k*7,PC_MORE_Y+21,2.2f,C_TXT2,255);
-        text_at(x+30,PC_MORE_Y+16,m,F_XS,C_TXT2,255); W_end(); }
-    char sl[96]; lib_src_line(i,sl,sizeof sl-4); fit_text(sl,F_XS,300); if(!b->nt) sl[0]=0;   /* without a tag the top line already says where it came from */
-    const char*l1=why&&!mis?wf:TR(TX_PR_HINT);   /* one thing to add: the button already says it */ char l1b[128]; snprintf(l1b,sizeof l1b-4,"%s",l1); fit_text(l1b,F_XS,320);
-    if(W_begin(W_XFOOT,R(70,PC_FOOT_Y-4,340,42),hi(hi(hs(hs(H0,l1b),sl),wok),mis))){ text_c(CX,PC_FOOT_Y,l1b,F_XS,why&&!mis?C_WARN:C_TXT3,255); text_c(CX,PC_FOOT_Y+18,sl,F_XS,C_TXT3,255); W_end(); }
+        for(int k=0;k<3;k++) disc(x+3+k*7,more_y+21,2.2f,C_TXT2,255);
+        text_at(x+30,more_y+16,m,F_XS,C_TXT2,255);
+    }
+    if(history&&off){
+        text_c(CX,PC_BAG_Y-30-off,TR(TX_PC_BAGS),F_S,C_TXT2,255);
+        for(int k=0;k<=history->archived;k++){
+            int y=PC_BAG_Y+k*ROW_P-off;
+            if(y<PC_BOTTOM) pcard_bag_row(history,k,y);
+        }
+    }
+    W_end();
 }
 /* list rows of the editor (draw_list): + NEW, a detail, an option */
 static void row_new(int y,int pr){
@@ -11351,7 +11458,9 @@ static void static_sys(void){
 /* the bean card of an active bean: the coffee · the recipe · what to do with the dial + the ruler with the bean's range · the roast date · CLEAR | DONE */
 /* Bean card: bag dates, archive, rolling time graph and the last GOOD recipe. */
 static void bag_title(const char*title){
-    char name[NFC_TXT*2+8]; tag_display(tagl.card.t[CT_N1],name,sizeof name-4); fit_text(name,F_XS,294);
+    const Bean*selected=bag_browsing()?pe_b():NULL;
+    const NfcCard*card=selected?&selected->c:&tagl.card;
+    char name[NFC_TXT*2+8]; tag_display(card->t[CT_N1],name,sizeof name-4); fit_text(name,F_XS,294);
     text_c(CX,78,name,F_XS,C_ACC,255);
     text_c(CX,101,title,text_w(title,F_L)>350?F_M:F_L,C_TXT,255);
 }
@@ -11502,8 +11611,8 @@ static void bag_draw_history(const DiBean*b,const Bag*vbag,int sel,int good){
         return;
     }
     if(good>=0&&sel!=good) bag_button(T_COMPARE,348,256,TR(TX_BAG_VSGOOD),1);
-    else if(!bagui.slot&&bag_can_restore(b)) bag_button(T_RECIPE,348,256,TR(TX_BAG_VIEW),1);
-    else if(!bagui.slot) text_c(CX,366,TR(good<0?TX_BAG_NOGOOD:TX_BAG_MISSING),F_XS,C_TXT2,255);
+    else if(!bag_browsing()&&!bagui.slot&&bag_can_restore(b)) bag_button(T_RECIPE,348,256,TR(TX_BAG_VIEW),1);
+    else if(!bag_browsing()&&!bagui.slot) text_c(CX,366,TR(good<0?TX_BAG_NOGOOD:TX_BAG_MISSING),F_XS,C_TXT2,255);
     if(bag_can_pair(b)) text_c(CX,405,TR(TX_BAG_OTHER),F_S,pressed(T_PICK)?C_TXT:C_ACC,255);
 }
 static void bag_draw_compare(const DiBean*b,const Bag*left,const Bag*right){
@@ -11527,7 +11636,7 @@ static void bag_draw_compare(const DiBean*b,const Bag*left,const Bag*right){
             text_c(i?355:244,y,buf,text_w(buf,F_M)>100?F_S:F_M,i?C_ACC:C_TXT,255);
         }
     }
-    if(bagui.manual||bagui.slot) bag_button(T_DONEPAIR,357,272,TR(TX_KB_DONE),1);
+    if(bag_browsing()||bagui.manual||bagui.slot) bag_button(T_DONEPAIR,357,272,TR(TX_KB_DONE),1);
     else if(bag_can_restore(b)) bag_button(T_RECIPE,357,272,TR(TX_BAG_VIEW),1);
     else text_c(CX,375,TR(TX_BAG_MISSING),F_XS,C_TXT2,255);
 }
@@ -13085,6 +13194,8 @@ static void sim_state_emit(ms_t now,int force){   /* force=0: only if the line's
         if(xsel==X_PWRITE){ jb(&j,",\"write\":{\"state\":\"%s\",\"uid\":\"%s\",\"kind\":\"%s\",\"n\":%d,\"of\":%d,\"sent\":%s,\"undo\":%s,\"err\":\"%s\",\"roast\":%s}",WV_KEY[wv.st],wv.uid,wv.kind,wv.n,wv.of,wv.sent?"true":"false",wv.st==WV_DONE&&wv.repl?"true":"false",wv.err,wv.rd?"true":"false"); }
         if(xsel==X_UPD||xsel==X_UPDI||xsel==X_TAG||xsel==X_DATE||xsel==X_CLEAN||xsel==X_REMOTE||xsel==X_PNUM||xsel==X_PWRITE||xsel==X_OTA||xsel==X_SWITCH||xsel==X_WIFI||xsel==X_WIFIC){ SysT st_; sys_text(&st_); jb(&j,",\"title\":"); jb_s(&j,st_.title); jb(&j,",\"hero\":"); jb_s(&j,st_.hero?st_.hero:"");
             jb(&j,",\"status\":"); jb_s(&j,st_.status?st_.status:""); jb(&j,",\"note\":"); jb_s(&j,st_.note?st_.note:""); jb(&j,",\"ok\":"); jb_s(&j,st_.ok?st_.ok:""); }
+    } else if(view==V_MAIN&&page==PG_PCARD){
+        jb(&j,"\"scroll\":%d,\"scroll_max\":%d",pcard_scroll(),(int)pcard_max());
     } else if(view==V_MAIN&&pg_list(page)){
         static const char*const SECK[]={"display","clock","schedule","stock","nfc"}; char lv[96]; page_live_text(page,lv,sizeof lv,now);
         jb(&j,"\"title\":"); jb_s(&j,page_title(page)); jb(&j,",\"rows\":%d,\"scroll\":%d,\"live\":",page_rows(page),(int)scroll[page]); jb_s(&j,lv);
@@ -13505,9 +13616,20 @@ static void sim_dispatch(const char*line,char*out,size_t on,ms_t now){
             LT_R("gear",PULL_X0,PULL_Y0,PULL_W,PULL_H);   /* (the name is the E2E's: it opens SYSTEM) */
         } else if(view==V_MAIN&&page==PG_PCARD){                               /* a preset's card: as pcard_hit */
             static const char*const TN[4]={"tile_dose","tile_yield","tile_temp","tile_grind"};
-            LT_R("back",CX-80,6,160,44); LT_R("name",70,PC_NAME_Y-6,340,36); LT_R("roaster",90,PC_ROAST_Y-6,300,24); LT_R("details",70,PC_DET_Y-6,340,44);
-            for(int k=0;k<4;k++){ Rect r=pc_tile_r(k); LT_R(TN[k],r.x0-3,r.y0,r.x1-r.x0+6,r.y1-r.y0+4); }
-            LT_R("write",100,PC_BTN_Y-6,136,60); LT_R("apply",244,PC_BTN_Y-6,136,60); LT_R("more",150,PC_MORE_Y-6,180,50);
+            LT_R("back",CX-80,6,160,44); LT_R("name",70,PC_NAME_Y-6,340,36); LT_R("roaster",90,PC_ROAST_Y-6,300,24);
+            int off=pcard_scroll();
+            if(PC_DET_Y+16-off>=PC_TOP) LT_R("details",72,PC_DET_Y-6-off,336,46);
+            if(PC_TILE_Y+PC_TILE_H/2-off>=PC_TOP) for(int k=0;k<4;k++){ Rect r=pc_tile_r(k); LT_R(TN[k],r.x0-3,r.y0-off,r.x1-r.x0+6,r.y1-r.y0+4); }
+            if(PC_BTN_Y+24-off>=PC_TOP){ LT_R("write",100,PC_BTN_Y-6-off,136,60); LT_R("apply",244,PC_BTN_Y-6-off,136,60); }
+            if(PC_MORE_Y+21-off>=PC_TOP) LT_R("more",140,PC_MORE_Y-4-off,200,50);
+            if(pcard_max()>0) LT_R(pcard_at_end()?"recipe_top":"bags",128,PC_BOTTOM,224,60);
+            const DiBean*b=pcard_bean();
+            if(b) for(int i=0;i<=b->archived;i++){
+                int y=PC_BAG_Y+i*ROW_P-off;
+                if(y+ROW_H/2<PC_BOTTOM&&bag_at(b,i)->n){
+                    char key[16]; snprintf(key,sizeof key,"bag_%d",i); LT_R(key,72,y,336,ROW_H);
+                }
+            }
         } else if(view==V_MAIN){                                               /* every page but HOME: "back" (the header) */
             LT_R("back",PBACK_X0,PBACK_Y0,PBACK_W,PBACK_H);
             if(pg_list(page)){
@@ -17728,7 +17850,7 @@ static void st_lib(const char*dir){
     { Row r[ROW_MAX]; rows_get(PG_PRESETS,r); int io=r[2].a; char oid[12]; snprintf(oid,sizeof oid,"%s",lib.b[io].id);
       sys_close(sim_now); tr.type=0; nav_open(PG_PRESETS,sim_now); sim_run(600); activate(T_ROW0+2,sim_now); sim_run(600);
       int cv=view==V_MAIN&&page==PG_PCARD&&!strcmp(pe.id,oid)&&hit_test(150,PC_BTN_Y+20,sim_now)==T_PWRITE&&hit_test(320,PC_BTN_Y+20,sim_now)==T_PAPPLY&&hit_test(CX,PC_NAME_Y+10,sim_now)==T_PNAME
-             &&hit_test(CX,PC_MORE_Y+18,sim_now)==T_PMORE&&hit_test(CX,24,sim_now)==T_BACK&&page_parent(PG_PCARD)==PG_PRESETS;
+             &&hit_test(CX,PC_MORE_Y+18,sim_now)==T_PMORE&&hit_test(CX,425,sim_now)==T_NONE&&hit_test(CX,24,sim_now)==T_BACK&&page_parent(PG_PCARD)==PG_PRESETS;
       activate(T_BACK,sim_now); sim_run(600); int kept=lib.n==2&&page==PG_PRESETS&&view==V_MAIN;
       lib_open(io,sim_now); sim_run(600); txq_len=0; reg[4]=180; reg[11]=870; reg[23]=380; activate(T_PAPPLY,sim_now); sim_run(800); st_nfc_wire(wire,sizeof wire);
       int ap=!strcmp(wire,"4:188 11:880 23:360")&&!strcmp(tagl.card.lib,oid)&&lib_is_active(lib_find_id(oid))&&file_has(pre_path,"lib=")&&view==V_SYS&&xsel==X_TAG&&tcv.mode==CV_APPLIED;
@@ -18284,6 +18406,34 @@ static void st_lots(void){
     st_bag_numbers();
 }
 
+/* Start a vertical drag on APPLY. Scrolling and browsing must never apply a bean. */
+static void st_pcard_history(void){
+    unlink(di_path); unlink(pre_path); unlink(lib_path); memset(&tagl,0,sizeof tagl); memset(&lib,0,sizeof lib);
+    sim_reset(); pv_mcu_ver("V4.0.6",NULL); sim_run(500);
+    NfcCard c; st_pe_card(&c,"Finca El Sol"); Bean*entry=lib_add_own(&c);
+    if(!entry){ st_check("preset history: fixture",0); return; }
+    nav_open(PG_PRESETS,sim_now); sim_run(500); lib_open(0,sim_now); sim_run(500);
+    int writes=cfg_writes;
+    st_check("preset history: unused preset retains its original footer",!pcard_max()&&hit_test(CX,425,sim_now)==T_NONE);
+    DiBean*b=di_get(entry->id); b->bag.opened=today_day();
+    bag_append(&b->bag,(DiShot){.t10=282,.g=13,.day=today_day(),.taste=DT_GOOD,.dose=185,.temp=880,.target=370},BAG_SHOTS);
+    sim_run(450);
+    int swipe[]={315,310,315,284,315,165,315,45};
+    st_drag(swipe,4); st_settle();
+    int y=PC_BAG_Y-pcard_scroll()+ROW_H/2;
+    st_check("preset history: drag from APPLY reaches the bag without activating the preset",
+             view==V_MAIN&&page==PG_PCARD&&!tagl.on&&pcard_at_end()&&hit_test(CX,y,sim_now)==T_LOT0);
+    st_bag_tap(CX,y);
+    st_check("preset history: read-only chart works without an active bean",
+             bag_browsing()&&xsel==X_HISTORY&&bag_bean()==b&&bag_can_restore(b)&&bag_hit(CX,380)==T_NONE);
+    int back[]={100,315,170,315,260,315,350,315};
+    st_gest(back,4); st_settle();
+    st_check("preset history: swipe back returns to the same bag",view==V_MAIN&&page==PG_PCARD&&pcard_at_end());
+    st_bag_tap(CX,425);
+    st_check("preset history: return to recipe leaves the machine untouched",
+             view==V_MAIN&&page==PG_PCARD&&!pcard_scroll()&&!tagl.on&&cfg_writes==writes);
+}
+
 /* Stress the actual serializer and parser with full bags and all learning slots.
  * A test build can raise LIB_MAX to check a larger table without changing the shipping limit. */
 static void st_bag_capacity(void){
@@ -18529,6 +18679,7 @@ static void st_dial(const char*dir){
       st_check("texts: the verdict fits its pill (212 px), a headline the card (310 px), a change line the note (356 px), the ruler's tab — in both languages",ok); }
     st_bags();
     st_lots();
+    st_pcard_history();
     st_bag_capacity();
 #undef DI_RD
     unlink(di_path); unlink(pre_path); unlink(lib_path); snprintf(di_path,sizeof di_path,"%s",kdp); snprintf(pre_path,sizeof pre_path,"%s",kpp); snprintf(lib_path,sizeof lib_path,"%s",klp); snprintf(cfg_path,sizeof cfg_path,"%s",kcp);
