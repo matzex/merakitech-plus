@@ -14,12 +14,15 @@ All notable changes to Meraki+. All dates are 2026.
 - Tell it SOUR, GOOD or BITTER
 - GOOD keeps that shot as target
 - Kept per preset; TO PRESET saves
+- Bag history and shot comparison
 - BREW: DIAL-IN MODE, TARGET TIME
 - German display language
 - More reliable auto off
 - CHECK NOW: backup DNS servers
 
 ### Added
+- **Bags and shot history.** Track opening dates and compare shots across bags of the same coffee.
+  Keep up to 25 shots per bag, 75 per coffee and 750 in total. See [Dial-in](docs/dial-in.md#5-per-bean-tied-to-the-preset).
 - **German** display language (*SYSTEM → DISPLAY · SOUND → UI LANGUAGE*: Deutsch): umlauts, a QWERTZ keyboard with Ä Ö Ü, the simulator
   (`--lang de`). Tag text shows the same in every language.
 - **Dial-in** ([docs/dial-in.md](docs/dial-in.md), [ui-guide](docs/ui-guide.md) §32). After a brew by weight the
