@@ -605,6 +605,11 @@ you ask it to — a roast date (SAVE TO TAG, below) or a whole recipe from PRESE
   starts with the oldest bag still on file for each coffee.
   **ARCHIVE** lists the three most recent previous bags with their bag numbers, dates and last
   GOOD grinds. Tap a bag with recorded shots to open its history. Starting a bag leaves the NFC tag untouched.
+* **Starting grind.** Mark shots you like as **GOOD** in dial-in. With a roast date, NEW BAG looks for good
+  grinds at a similar age (within three days) in at least two previous bags of the same preset. If they agree
+  within two steps, the preview shows the suggested grind and how many bags contributed. Otherwise it shows
+  the last good grind when available. The **PROVEN** tab on the bean card and GRIND ruler marks the learned
+  setting. Turn the dial yourself. The current bag's dial-in advice takes priority.
 * **HISTORY** shows up to 25 counted shots per bag, six at a time. Swipe right on the graph for older shots,
   left for newer ones, or tap the arrows. Tap a point to see its time, taste, dose, yield and grind.
   Green marks the latest GOOD shot. **COMPARE WITH GOOD** puts its measurements alongside the selected shot.

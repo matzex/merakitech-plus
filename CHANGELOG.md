@@ -10,6 +10,7 @@ All notable changes to Meraki+. All dates are 2026.
 - Dial-in: every shot gets advice
 - Result says FAST, SLOW, ON TARGET
 - Grinder hint: 2 FINER, SET TO 13
+- Starting grind from past bags
 - Fine tunes the dose by itself
 - Tell it SOUR, GOOD or BITTER
 - GOOD keeps that shot as target

@@ -135,8 +135,19 @@ Tapping a tag or applying a preset switches the bean: its trims come with it, an
 the tag's printed grind range on the bean card, HOME and the GRIND page (*DIAL-IN 13* instead of *TRY 10–14*) — the
 range on the tag is the roaster's guess for every grinder, the hint is what this grinder needed.
 
-### Daily grind history
+### Starting grind from previous bags
 
+When the roast date is known, NEW BAG previews the recommendation that START BAG would produce.
+The preview includes the outgoing bag and up to two older ones, leaving the archive unchanged until START.
+The bean card and GRIND ruler use the same recommendation after that. An active dial-in hint or lock
+takes precedence. OFF disables the learned recommendation. The dial is always set by hand.
+
+* Each archived bag of this preset contributes at most one GOOD dial, from the day closest to the
+  current roast age within three days either way. The later day wins a tie. Invalid dates, readings before
+  opening, future readings and dial sizes outside the current grinder scale are ignored.
+* Two bags must agree within two dial steps. Use their rounded mean (half up). With three readings,
+  use the median, excluding a lone outlier more than two steps away from both others. If no pair
+  agrees, or if the roast age is unknown or over 99 days, the original ruler remains in effect.
 * Shots are dated when captured. For a given day, keep the latest GOOD with a usable dial.
   The latest result remains editable under the usual dial-in rules. A GOOD is folded into
   the profile when it leaves the retained history or the bag is archived. This keeps withdrawn ratings out of the

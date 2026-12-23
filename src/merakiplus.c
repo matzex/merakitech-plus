@@ -2420,6 +2420,9 @@ enum { K0=0, KT, KSUB, KLAB, KCHIP, KBTN, KBTNS, KTITLE, KPSUB, KSPL, KDL, KDV, 
  X(TX_BAG_START, K0, "START BAG", "START POSE") \
  X(TX_BAG_KEEP, K0, "KEEP RECIPE · RESTART DIAL-IN", "BEHOLD OPSKRIFT · NY DIAL-IN") \
  X(TX_BAG_OLD, K0, "ARCHIVE PREVIOUS BAG", "ARKIVER FORRIGE POSE") \
+ X(TX_BAG_PROVEN, K0, "PROVEN %d", "TESTET %d") \
+ X(TX_BAG_TIP, K0, "GRIND %d · %d BAGS", "GRAD %d · %d POSER") \
+ X(TX_BAG_BASIS, K0, "FROM %d BAGS AT SIMILAR AGE", "FRA %d POSER I SAMME ALDER") \
  X(TX_BAG_GOOD, K0, "LAST GOOD GRIND %d", "SIDSTE GODE GRAD %d") \
  X(TX_BAG_INVALID, K0, "CHECK THE DATES", "TJEK DATOERNE") \
  X(TX_BAG_ACTIVE, K0, "BAG STARTED", "POSE STARTET") \
@@ -7886,12 +7889,61 @@ static void bean_range(int gs,int age,int*lo,int*hi){
     float c=age<0?0:pw_lin(CT_,5,(float)age), h=age<0?2:pw_lin(HW_,5,(float)age);
     *lo=(int)lroundf(gs+c-h); *hi=(int)lroundf(gs+c+h); if(*lo<1) *lo=1; if(*hi<*lo) *hi=*lo;
 }
+/* A bag contributes one dial reading, from the closest roast age (newer day wins a tie).
+ * Don't derive ages from today's date, an opening date or the legacy last-good value. */
+typedef struct { int grind, bags; } LearnedGrind;
+static int bag_nearest(const Bag*v,int age,int today,int max_grind){
+    if(v->roast<=0||v->roast>today) return 0;
+    int distance=4, day=0, grind=0;
+    for(int i=0;i<v->count;i++){
+        GrindDay p=v->good[i];
+        if(p.day<v->roast||p.day<v->opened||p.day>today||p.grind<1||p.grind>max_grind) continue;
+        int delta=abs(p.day-v->roast-age);
+        if(delta<=3&&(delta<distance||(delta==distance&&p.day>day))){
+            distance=delta; day=p.day; grind=p.grind;
+        }
+    }
+    return grind;
+}
+/* Preview exactly the archive START will create, including the outgoing bag.
+ * At most three independent votes. Ignore an isolated outlier; if no pair
+ * agrees within two steps, leave the original roast-age rule in charge. */
+static LearnedGrind bag_predict(const DiBean*b,int roast,int today,int max_grind,const Bag*outgoing){
+    LearnedGrind none={0};
+    if(!b||roast<=0||today<roast||today-roast>AGE_MAX) return none;
+    int values[BAG_ARCHIVE], n=0;
+    for(int i=0;i<BAG_ARCHIVE;i++){
+        int k=i-(outgoing!=NULL); if(k>=b->archived) break;
+        const Bag*v=k<0?outgoing:&b->past[k];
+        int g=bag_nearest(v,today-roast,today,max_grind);
+        if(!g) continue;
+        int j=n++; while(j>0&&values[j-1]>g){ values[j]=values[j-1]; j--; }
+        values[j]=g;
+    }
+    if(n<2) return none;
+    int l=0,r=n-1;
+    if(n==3&&values[2]-values[0]>2){
+        if(values[1]-values[0]>2) l++;
+        else if(values[2]-values[1]>2) r--;
+    }
+    if(r-l==2) return (LearnedGrind){values[1],3};
+    if(values[r]-values[l]>2) return none;
+    return (LearnedGrind){(values[l]+values[r]+1)/2,2};
+}
+static LearnedGrind bag_learned(const DiBean*b,int draft,ms_t now){
+    if(!b||di.mode==DIM_OFF||!tagl.on||strcmp(tagl.card.lib,b->id)) return (LearnedGrind){0};
+    Bag outgoing; int archive=draft&&bag_used(b,tagl.card.rd);
+    if(archive) outgoing=bag_snapshot(b,tagl.card.rd);
+    return bag_predict(b,draft?bagui.draft.roast:tagl.card.rd,today_day(),gsize(now).hi,archive?&outgoing:NULL);
+}
 /* All grinder displays and the direction arrow use the same source. */
-typedef struct { int g,lo,hi,label; } GrindTip;
+typedef struct { int g,lo,hi,label,bags; } GrindTip;
 static GrindTip grind_tip(ms_t now){
     int aim=di_aim(now);
-    if(aim) return (GrindTip){aim,aim,aim,TX_DI_REC};
+    if(aim) return (GrindTip){aim,aim,aim,TX_DI_REC,0};
     if(!tagl.on||!bean_gs_ok(&tagl.card)) return (GrindTip){0};
+    LearnedGrind tip=bag_learned(di_find(tagl.card.lib),0,now);
+    if(tip.grind) return (GrindTip){tip.grind,tip.grind,tip.grind,TX_BAG_PROVEN,tip.bags};
     GrindTip t={.g=tagl.card.gs,.label=TX_GR_REC};
     bean_range(t.g,bean_age(tagl.card.rd),&t.lo,&t.hi);
     return t;
@@ -11410,10 +11462,12 @@ static void bag_draw_dates(const DiBean*b){
         bag_button(T_ARCHIVE,306,280,TR(TX_BAG_ARCHIVE),0);
         bag_button(T_NEWBAG,363,250,TR(TX_BAG_NEW),1); return;
     }
-    int grind=bag_grind(b);
+    LearnedGrind learned=bag_learned(b,1,now_ms_ui);
+    int grind=learned.grind?learned.grind:bag_grind(b);
     text_c(CX,grind?302:316,TR(TX_BAG_KEEP),F_XS,C_TXT2,255);
     if(grind){ char msg[72];
-        snprintf(msg,sizeof msg,TR(TX_BAG_GOOD),grind);
+        if(learned.grind) snprintf(msg,sizeof msg,TR(TX_BAG_TIP),grind,learned.bags);
+        else snprintf(msg,sizeof msg,TR(TX_BAG_GOOD),grind);
         text_c(CX,326,msg,text_w(msg,F_S)>340?F_XS:F_S,C_OK,255); }
     bag_button(T_BEGINBAG,356,250,TR(TX_BAG_START),1);
     if(bag_used(b,tagl.card.rd)) text_c(CX,416,TR(TX_BAG_OLD),F_XS,C_TXT2,255);
@@ -11569,6 +11623,11 @@ static void draw_bag(void){
 static void draw_bean(ms_t now){
     SysT t; sys_text(&t); GSize g=gsize(now); GrindTip tip=grind_tip(now);
     int off=g.ok&&tip.g?grind_off(g.g,tip.lo,tip.hi):0;
+    char basis[80];
+    if(tip.bags&&!rdw.on){
+        snprintf(basis,sizeof basis,TR(TX_BAG_BASIS),tip.bags);
+        t.l1=basis; t.c_l1=C_OK;
+    }
     uint32_t c=!g.ok?C_TXT3:(off?C_ACC:C_OK); char ln[3][NFC_TXT*4]; tag_display(tcv.c.t[CT_N1],ln[0],sizeof ln[0]-4);
     { char o[NFC_TXT*3]; tag_join(o,sizeof o-4,&tcv.c,CT_O1,CT_O3); snprintf(ln[1],sizeof ln[1]-4,"%s%s%s",t.sub,t.sub[0]&&o[0]?" \xC2\xB7 ":"",o); } tag_join(ln[2],sizeof ln[2]-4,&tcv.c,CT_F1,CT_F3);
     uint32_t h=hs(hs(hs(H0,ln[0]),ln[1]),ln[2]); h=hi(hs(hs(h,t.note),t.status),(int)t.c_note);
@@ -13155,8 +13214,10 @@ static void sim_state_emit(ms_t now,int force){   /* force=0: only if the line's
       if(view==V_SYS&&xsel==X_TAG){ tag_display(tcv.c.t[CT_N1],nm,sizeof nm); jb(&j,",\"card\":{\"mode\":\"%s\",\"pid\":\"%s\",\"lib\":\"%s\",\"name\":",CV_KEY[tcv.mode],tcv.c.pid,tcv.c.lib); jb_s(&j,nm); jb(&j,"}"); }
       else jb(&j,",\"card\":null");
       { Rect b; GSize g=gsize(now); int lo=0,hi_=0,a=tagl.on?bean_age(tagl.card.rd):-1, gk=tagl.on&&bean_gs_ok(&tagl.card); if(gk) bean_range(tagl.card.gs,a,&lo,&hi_);
-        jb(&j,",\"bean\":{\"pill\":%s,\"bg\":\"%s\",\"age\":%d,\"range\":[%d,%d],\"off\":%d,\"roast_day\":%d,\"tag_write\":%s,\"edit_day\":%d}",
-           bean_pill(&b)?"true":"false",BB_KEY[tagl.on?bb.st:0],a,lo,hi_,gk&&g.ok?grind_off(g.g,lo,hi_):0,tagl.on?tagl.card.rd:0,rdw.on?"true":"false",view==V_SYS&&xsel==X_DATE?dte_day():0); }
+        GrindTip tip=grind_tip(now);
+        if(tip.bags){ lo=hi_=tip.g; }
+        jb(&j,",\"bean\":{\"learned\":%d,\"from_bags\":%d,\"pill\":%s,\"bg\":\"%s\",\"age\":%d,\"range\":[%d,%d],\"off\":%d,\"roast_day\":%d,\"tag_write\":%s,\"edit_day\":%d}",
+           tip.bags?tip.g:0,tip.bags,bean_pill(&b)?"true":"false",BB_KEY[tagl.on?bb.st:0],a,lo,hi_,gk&&g.ok?grind_off(g.g,lo,hi_):0,tagl.on?tagl.card.rd:0,rdw.on?"true":"false",view==V_SYS&&xsel==X_DATE?dte_day():0); }
       jb(&j,"}"); }
     { Rect b; Row r[ROW_MAX]; int nr=rows_get(PG_PRESETS,r), ai=-1; char nm[NFC_TXT*2];   /* PRESETS: the bean library, in list order (newest first) */
       for(int i=0;i<lib.n;i++) if(lib_is_active(i)) ai=i;
@@ -18204,6 +18265,83 @@ static void st_bags(void){
     st_check("bag: manual dial-in reset preserves the pack and its archive",b&&b->archived==1&&b->bag.opened==day&&b->bag.n==0);
 }
 
+/* The pack tests leave a linked bean and isolated files. Exercise real rating edits,
+ * the 25-shot limit, two bag changes, a reload and the manual dial. */
+static void st_learned_grind(void){
+    DiBean*b=bag_bean(); int day=today_day();
+    if(!b||!day){ st_check("learning: linked test bean and clock",0); return; }
+    pv_mcu_ver("V4.0.6",NULL); PV_GRIND_CAL(13); pv_dial_mode(DIM_ASK);
+    b->archived=0; b->bag=(Bag){.lot=b->bag.lot,.roast=day-14,.opened=day-7}; tagl.card.rd=b->bag.roast;
+    pv_dial_shot(28500); di_taste(DT_GOOD);
+    Bag v=bag_snapshot(b,tagl.card.rd);
+    st_check("learning: GOOD records the shot day and the dial on MCU 4.0.6",v.count==1&&v.good[0].day==day&&v.good[0].grind==13);
+    di_taste(DT_GOOD); v=bag_snapshot(b,tagl.card.rd);
+    int undone=!v.count; di_taste(DT_SOUR); v=bag_snapshot(b,tagl.card.rd);
+    st_check("learning: withdrawn and sour ratings contribute nothing",undone&&!v.count);
+    di_taste(DT_GOOD);
+    PV_GRIND_CAL(18);
+    for(int i=0;i<BAG_SHOTS;i++) bag_append(&b->bag,(DiShot){.g=18,.t10=285,.day=day},BAG_SHOTS);
+    sr_dismiss(sim_now); sim_run(500);
+    st_check("learning: GOOD survives eviction after 25 more shots",bag_good(b)<0&&b->bag.count==1&&b->bag.good[0].grind==13);
+    int ok=bag_save((Bag){.roast=day-14,.opened=day},1,sim_now); sim_run(400);
+    st_check("learning: a single prior bag falls back to the original ruler",ok&&b->archived==1&&grind_tip(sim_now).label==TX_GR_REC);
+    /* A second independent profile, with several values on one day and a later GOOD. */
+    b->bag=(Bag){.lot=b->bag.lot,.roast=day-28,.opened=day-21}; tagl.card.rd=b->bag.roast;
+    bag_record(&b->bag,day-21,14); bag_record(&b->bag,day-14,17); bag_record(&b->bag,day-14,13);
+    b->bag.n=1; b->bag.s[0]=(DiShot){.t10=280,.y10=369,.d10=185,.g=11,.taste=DT_GOOD,.day=day};
+    bagui.draft=(Bag){.roast=day-14,.opened=day};
+    LearnedGrind h=bag_learned(b,1,sim_now);
+    st_check("learning: preview matches roast age, not last grind; a bag gets one vote, no archive change",
+             h.grind==13&&h.bags==2&&bag_grind(b)==11&&b->bag.count==2&&b->archived==1);
+    long pushes=di.n_push, frames=wq.n_ok;
+    ok=bag_save(bagui.draft,1,sim_now); sim_run(500);
+    GrindTip t=grind_tip(sim_now);
+    st_check("learning: START keeps preview, no controller write, trim or automatic grinder change",
+             ok&&t.label==TX_BAG_PROVEN&&t.g==13&&t.bags==2&&!b->p.rec&&!di.app[0]&&reg[37]==18&&di.n_push==pushes&&wq.n_ok==frames);
+    sim_reset(); pv_mcu_ver("V4.0.6",NULL); PV_GRIND_CAL(11); sim_run(500); b=bag_bean();
+    t=grind_tip(sim_now);
+    st_check("learning: two bag profiles survive restart and the direction arrow follows the manual dial",
+             b&&t.g==13&&t.bags==2&&card_off(sim_now)==-2);
+    if(!b) return;
+    PV_GRIND_CAL(13); int reached=!card_off(sim_now);
+    b->p.rec=12; t=grind_tip(sim_now);
+    st_check("learning: current dial-in takes precedence",reached&&t.label==TX_DI_REC&&t.g==12&&card_off(sim_now)==1);
+    b->p.rec=0; pv_dial_mode(DIM_OFF);
+    st_check("learning: OFF keeps the original tag range",grind_tip(sim_now).label==TX_GR_REC);
+    pv_dial_mode(DIM_ASK);
+    DiBean other={0};
+    st_check("learning: missing roast, unset clock, another bean or no similar age gives no prediction",
+             !bag_predict(b,0,day,30,NULL).grind&&!bag_predict(b,day-14,0,30,NULL).grind&&
+             !bag_predict(&other,day-14,day,30,NULL).grind&&!bag_predict(b,day-18,day,30,NULL).grind);
+    for(int k=0;k<2;k++){
+        Bag*prev=&b->past[k]; *prev=(Bag){.roast=day-32-32*k,.opened=day-25-32*k};
+        for(int i=1;i<=4;i++) bag_record(prev,prev->roast+i*7,15-i);
+    }
+    int ages=1;
+    for(int i=1;i<=4;i++) ages&=bag_predict(b,day-i*7,day,30,NULL).grind==15-i;
+    st_check("learning: 7/14/21/28 days give 14/13/12/11; a reading within three days is eligible",
+             ages&&bag_predict(b,day-17,day,30,NULL).grind==13);
+    bag_record(&b->past[1],b->past[1].roast+14,22);
+    st_check("learning: two conflicting bags keep the fallback",!bag_predict(b,day-14,day,30,NULL).grind);
+    b->archived=3; b->past[2]=(Bag){.roast=day-96,.opened=day-89};
+    bag_record(&b->past[2],day-82,13);
+    h=bag_predict(b,day-14,day,30,NULL);
+    st_check("learning: an isolated outlier cannot overrule two agreeing bags",h.grind==13&&h.bags==2);
+    Bag bad={.roast=day-14,.opened=day-1};
+    bag_record(&bad,day-3,13); bag_record(&bad,day,35); bag_record(&bad,day+1,13);
+    st_check("learning: skip pre-opening, future and out-of-scale readings",
+             !bag_nearest(&bad,14,day,30)&&bag_nearest(&bad,14,day,40)==35);
+    int fit=1, lang=ui_lang; char msg[100];
+    for(int lg=0;lg<NLANG;lg++){
+        lang_set(lg);
+        snprintf(msg,sizeof msg,TR(TX_BAG_TIP),40,3); fit&=text_w(msg,F_XS)<=340;
+        snprintf(msg,sizeof msg,TR(TX_BAG_PROVEN),40); fit&=text_w(msg,F_S)+22<=150;
+        snprintf(msg,sizeof msg,TR(TX_BAG_BASIS),3); fit&=text_w(msg,F_XS)<=296;
+    }
+    lang_set(lang);
+    st_check("learning: suggestion, source and ruler label fit all languages",fit);
+}
+
 static void st_bag_numbers(void){
     /* Both coffees were saved by the old UI. Their first bags have unrelated global IDs. */
     const char*legacy="lots=12\n[bean]\nid=aaaa1111\nbag=20000,20007,0,9,0\ns=256,365,185,14,1\n"
@@ -18528,6 +18666,7 @@ static void st_dial(const char*dir){
       lang_set(kl);
       st_check("texts: the verdict fits its pill (212 px), a headline the card (310 px), a change line the note (356 px), the ruler's tab — in both languages",ok); }
     st_bags();
+    st_learned_grind();
     st_lots();
     st_bag_capacity();
 #undef DI_RD
