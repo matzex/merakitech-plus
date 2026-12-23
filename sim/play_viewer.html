@@ -124,6 +124,10 @@
         <button id="btn-cool">Cool brew boiler</button>
         <button id="btn-hot">Hot (model off)</button>
       </div>
+      <div class="row">
+        <button id="btn-cup">Cup on scale (250 g)</button>
+        <button id="btn-empty">Empty scale</button>
+      </div>
       <div id="audiolog" style="max-height:110px;overflow-y:auto;font-size:12.5px"></div>
     </div>
     <div class="card">
@@ -246,6 +250,7 @@
           <span class="lbl">UI language (l)</span>
           <button data-lang="da">Danish</button>
           <button data-lang="en">English</button>
+          <button data-lang="de">Deutsch</button>
           <span class="lbl" style="min-width:auto">Stock language</span>
           <select id="stocklang"></select>
         </div>
@@ -275,7 +280,7 @@
   <table>
     <tr><td><kbd>g</kbd> <kbd>b</kbd> <kbd>h</kbd> <kbd>s</kbd></td><td>start grind / brew / water / steam (simulated hold)</td></tr>
     <tr><td><kbd>e</kbd></td><td>fault cycle: none → E1 → E2 → E3 → none</td></tr>
-    <tr><td><kbd>l</kbd></td><td>UI language Danish ↔ English</td></tr>
+    <tr><td><kbd>l</kbd></td><td>UI language English → Danish → German</td></tr>
     <tr><td><kbd>r</kbd></td><td>reset sandbox (fresh session)</td></tr>
     <tr><td><kbd>space</kbd></td><td>pause / resume sim time</td></tr>
     <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>show / close this help</td></tr>
@@ -353,7 +358,6 @@ function render(){
   pill("p-page", "page: "+(s.page||"–"), "");
   pill("p-link", "link: "+(s.link_up?"up":"DOWN"), s.link_up?"ok":"bad");
   const ph = $("phase"); ph.textContent = s.phase||"–"; ph.style.color = PHCOL[s.phase]||"#fff";
-  // banners
   const b = $("banner");
   if (ui.status === "crashed"){
     banner("The UI client crashed (exit "+ui.exit_code+").<br><code style='font-size:11px'>"+
@@ -367,7 +371,6 @@ function render(){
            "Full visual play requires Fable's v6.4 binary <code>workspace/merakiplus_v6_sim</code> — "+
            "it is auto-detected once it lands.", "ref");
   } else if (!serverGone){ b.style.display="none"; }
-  // state table
   const c6 = s.cmd6||{};
   const rows = [
     ["work_sta", "0x"+(s.work_sta||0).toString(16).padStart(4,"0")],
@@ -387,7 +390,6 @@ function render(){
     ["client t", s.t_ms!=null?(s.t_ms/1000).toFixed(1)+" s":"–"],
   ];
   $("statetab").innerHTML = rows.map(r=>"<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>").join("");
-  // NFC tag + bean
   const nf = SNAP.nfc, un = s.nfc;
   if (nf && !$("nfctag").options.length) nf.tags.forEach(t=>{
     const o=document.createElement("option"); o.value=t.id; o.textContent=t.label; $("nfctag").appendChild(o); });
@@ -398,23 +400,20 @@ function render(){
       (be.range[1] ? " · range "+be.range.join("-")+" · "+(be.off?Math.abs(be.off)+(be.off>0?" finer":" coarser"):"in range") : " · no grind number")+
       " · picture "+be.bg+(be.tag_write?" · roast date waits for the tag":"") : "No bean active"; }
   if (s.regs && s.regs["37"]!=null && document.activeElement!==$("dial")){ $("dial").value=s.regs["37"]; $("dialval").textContent=s.regs["37"]; }
-  // v6.18: audio events (the UI's own log, newest first) — the SIM plays nothing, it reports what the speaker would get
+  // audio events (the UI's own log, newest first) — the SIM plays nothing, it reports what the speaker would get
   const au = s.audio;
   $("audiostat").textContent = au ? ("mode "+au.mode+" · ready tones "+["off","brew","steam","both"][au.ready_mask]+" · vol "+au.vol+
       " · armed "+au.armed.join("/")+" · ready "+au.ready.join("/")+" · words 62/63 = "+((s.regs||{})["62"])+"/"+((s.regs||{})["63"])) : "no audio state (pre-v6.18 client)";
   $("audiolog").innerHTML = au && au.log ? au.log.split(",").reverse().map(x=>{ const p=x.split(":");
       return "<div class='"+(p[1]==="played"?"ok":(p[1]==="suppressed"||p[1]==="muted"?"warn":""))+"'>"+p[0]+" · "+p[1]+"</div>"; }).join("")
       : "<div style='color:var(--dim)'>none yet</div>";
-  // toasts
   $("toasts").innerHTML = (SNAP.toasts||[]).map(t=>
     "<div class='"+(t.kind||"")+"'>"+((t.t_ms||0)/1000).toFixed(1)+" s · "+t.text+"</div>").join("")
     || "<div style='color:var(--dim)'>none yet</div>";
-  // protocol log
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.innerHTML = (SNAP.log||[]).map(fmtLog).join("");
   if (stick) log.scrollTop = log.scrollHeight;
-  // pills/buttons
   $("faultmsg").textContent = SNAP.fault||"";
   document.querySelectorAll("[data-speed]").forEach(btn=>
     btn.classList.toggle("on", Number(btn.dataset.speed)===SNAP.speed && !SNAP.paused));
@@ -438,7 +437,6 @@ function render(){
     };
   }
   if (s.lang!=null && document.activeElement!==$("stocklang")) $("stocklang").value=s.lang;
-  // exports
   $("snaps").innerHTML = (SNAP.exports||[]).map(e=>
     "<div>"+e.label+" · <a href='"+e.url+"' target='_blank'>PNG</a> · md5 "+
     (e.config_md5||"").slice(0,8)+" · <span style='font-size:11px'>"+e.dir+"</span></div>").join("");
@@ -627,6 +625,8 @@ $("btn-closed").onclick = ()=>post("/api/link",{state:"closed"});
 $("btn-cold").onclick = ()=>post("/api/boilers",{e:550,s:700,e_rate:30,s_rate:24});
 $("btn-cool").onclick = ()=>post("/api/boilers",{e:650,e_rate:30});
 $("btn-hot").onclick = ()=>post("/api/boilers",{e:997,s:1300,model:false});
+$("btn-cup").onclick = ()=>post("/api/scale",{g:250.4});
+$("btn-empty").onclick = ()=>post("/api/scale",{g:0});
 $("btn-put").onclick = async ()=>{ await post("/api/nfc",{tag:$("nfctag").value}); poll(); };
 $("btn-lift").onclick = async ()=>{ await post("/api/nfc",{tag:null}); poll(); };
 $("btn-tap").onclick = async ()=>{ await post("/api/nfc",{tag:null}); await new Promise(r=>setTimeout(r,800));
@@ -675,7 +675,7 @@ window.addEventListener("keydown", async e=>{
     case "h": post("/api/activity",{name:"water"}); break;
     case "s": post("/api/activity",{name:"steam"}); break;
     case "e": { const r=await post("/api/fault",{}); $("faultmsg").textContent=r.fault||""; break; }
-    case "l": post("/api/lang",{value: SNAP.ui_lang==="da"?"en":"da"}); break;
+    case "l": post("/api/lang",{value: {en:"da",da:"de",de:"en"}[SNAP.ui_lang]||"en"}); break;
     case "r": doReset(); break;
     case " ": e.preventDefault(); post("/api/pause",{}); break;
     case "?": $("help").style.display="flex"; break;

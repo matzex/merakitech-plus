@@ -34,10 +34,12 @@ their agents' PRs with `gh pr merge --admin` once `merge-gate` is green; see
 
 A feature, fix or tooling PR **never claims a release version**. `VERSION` in `tools/merakiplus.py` and
 `MERAKIPLUS_VERSION` in `src/merakiplus.c` stay at the last released version, and its `CHANGELOG.md` entry goes under
-`## [Unreleased]` — with a `### On the machine` subsection of 1–4 ultrashort bullets (≤ 36 ASCII characters; what
-an owner sees on the display before installing; see §3). If such a PR changes a shipped binary, `bin/` is rebuilt with the unchanged version string (so the
-drift check stays green); the release PR assigns the version later. Between releases the commits on `main` are
-therefore not installable without `--allow-unsigned` — they are development builds.
+`## [Unreleased]` — with a `### On the machine` subsection (rules in §3). Such a PR **does not touch `bin/`**, even when it changes a
+shipped binary's source: the release PR rebuilds and pins every binary once (§3), so concurrent PRs never collide on
+binaries and checksums. CI's `bin/` drift check is therefore a report for these PRs and strict only for a change that
+touches `bin/` or bumps `VERSION`. Between releases `bin/` on `main` holds the last release's builds and lags the
+source; the commits are development builds — to run one, build it (`./build.sh`, official zig 0.17.1), pin it locally
+(`python3 tools/pin_bins.py`) and install with `--allow-unsigned`.
 
 ## 3. The release PR
 
@@ -48,11 +50,16 @@ A release is an ordinary PR that additionally:
 - moves the `Unreleased` entries in `CHANGELOG.md` into a `## [X.Y] — date` section (the release notes are taken
   from it by `tools/release_notes.py`) and merges their **`### On the machine`** bullets into the section's own one
   (exactly one per release; `release_notes.py --device` refuses two, so lines are never dropped silently):
-  **1–4 bullets, plain ASCII, at most 36 characters each** — the ultrashort notes the display shows in
-  SYSTEM › UPDATES before INSTALL. They are published as the release asset `notes.txt` (covered by the signed
-  manifest). `tests/hygiene.py` (CI), `release.yml` (`release_notes.py --device`) and `sign_release.py` refuse a
-  release without valid ones,
-- for device changes, commits the rebuilt `bin/` with updated checksums (official zig 0.17.1, see CONTRIBUTING.md).
+  **1–12 bullets, plain ASCII, at most 36 characters each** — the ultrashort notes the display shows in
+  SYSTEM › UPDATES before INSTALL and, built in from v6.27, in SYSTEM › UPDATES › CHANGELOG
+  (`tools/gen_changelog_h.py` regenerates `src/merakiplus_changelog.h`; `tests/hygiene.py` checks it). Put the most
+  important first: displays up to v6.26 show only the first four. They are published as the release asset `notes.txt`
+  (covered by the signed manifest). `tests/hygiene.py` (CI), `release.yml` (`release_notes.py --device`) and
+  `sign_release.py` refuse a release without valid ones,
+- rebuilds `bin/` from the release source — official zig 0.17.1 with its own, cold `ZIG_GLOBAL_CACHE_DIR`, `./build.sh`
+  plus the Linux and macOS SIM builds — and runs `python3 tools/pin_bins.py`, which copies them into `bin/` and updates
+  `bin/MD5SUMS`, `BIN_MD5` + `BIN_SHA256` and `bin/README.md`'s table; adds the provenance paragraph to `bin/README.md`.
+  CI checks it strictly (the PR changes `bin/` and `VERSION`), and `release.yml` checks it again before the draft.
 
 **Merging it is the maintainer's approval to build the release; publishing it is the maintainer's signature.** A PR
 that bumps the version must not be merged by anyone else.
@@ -63,7 +70,8 @@ On the push to `main` that the merge creates, [`release.yml`](../.github/workflo
 
 1. checks that `VERSION` is stable and newer than the latest published release (otherwise it does nothing),
 2. re-runs the build + test gate and the `bin/` drift check from a **cold** zig cache,
-3. creates the **draft** release `vX.Y` with the committed `bin/` builds, the sounds, `MD5SUMS`, `SHA256SUMS` and
+3. creates the **draft** release `vX.Y` with the committed `bin/` builds, the sounds, the one-file installer
+   `merakiplus-installer.pyz` (`tools/make_pyz.py`), `MD5SUMS`, `SHA256SUMS` and
    `manifest.unsigned.json`, targeting the merge commit. A draft is not public and creates no tag.
 
 CI never changes an existing release: if a draft or a published release for the version exists, the run says so and
@@ -72,12 +80,9 @@ workflow runs on `main` only; there is no tag trigger, and a manual run on any o
 
 ## 5. Sign and publish (maintainer, offline)
 
-CI has no signing key. On the maintainer's computer, `tools/sign_release.py sign vX.Y --upload`:
-shows every commit, the diffstat and every **trust-anchor** change since the last signed release; checks the trusted
-keys at that commit against the maintainer's key pin outside the repository; asks for the reviewed commit SHA; rebuilds
-the commit and compares it byte for byte with the draft's assets; signs the manifest with the next sequence number;
-uploads `manifest.json` + `manifest.sig` to the draft; verifies the download; and **publishes** the draft. Publishing
-creates the tag at the signed commit. Runbook: [signing.md §5](signing.md#5-signing-runbook-maintainer--draft--sign--publish).
+CI has no signing key. On the maintainer's computer, `tools/sign_release.py sign vX.Y --upload` reviews the changes
+since the last signed release, rebuilds and compares the draft's assets, signs, uploads, verifies and **publishes** the
+draft; publishing creates the tag at the signed commit. Runbook: [signing.md §5](signing.md#5-signing-runbook-maintainer--draft--sign--publish).
 
 From that moment `./install.sh` installs it (standalone: the latest published release; from a clone: after
 `git checkout vX.Y`). With immutable releases on, the published release — assets, signature and tag — can no longer be
@@ -90,7 +95,7 @@ changed or deleted.
 | Branch protection `main` | PR required (1 approval, **dismiss stale approvals**, **code-owner review**), required check `merge-gate` (GitHub Actions app), up to date, no force-push / deletion, admins not enforced | every change is a PR; the owner can still merge alone (`--admin`) |
 | Tag ruleset `v*` | creation, update, deletion and non-fast-forward restricted; bypass: repository admins | only the owner (by publishing a signed draft) creates release tags; CI cannot |
 | Immutable releases | on | a published release cannot be altered, re-uploaded or stripped of its signature |
-| Actions: require SHA pinning | on (after this change is on `main`) | an action reference by tag or branch fails the run |
+| Actions: require SHA pinning | on | an action reference by tag or branch fails the run |
 | Actions workflow token | read-only by default; Actions cannot approve PRs | least privilege |
 | Fork PR workflows | require approval for first-time contributors (consider: all external contributors) | read-only token, no secrets either way |
 | Dependabot | `github-actions`, weekly (`.github/dependabot.yml`) | keeps the SHA pins current, through normal PRs |

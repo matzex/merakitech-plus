@@ -1,6 +1,6 @@
 {
   "name": "shot_result_persistent",
-  "description": "issue #15: the shot result is CAPTURED at the end of the brew and stays on HOME (READY) without a timeout — yield, time, ≈BAR are the shot's (≈BAR held during extraction, not the idle machine's), the curve is frozen; the machine going to sleep clears it",
+  "description": "issue #15: the shot result is CAPTURED at the end of the brew and stays on HOME (READY) without a timeout — yield, time, first drops and the end of pre-infusion are the shot's (issue #22: no ≈BAR any more), the curve is frozen; the machine going to sleep clears it",
   "duration_s": 100,
   "ui_only": true,
   "events": [
@@ -107,10 +107,11 @@
     },
     {
       "kind": "state",
-      "path": "result.bar",
+      "path": "result.first_drops_ms",
       "t": 45,
       "window": 1.0,
-      "min": 5
+      "min": 1000,
+      "max": 20000
     },
     {
       "kind": "state",
@@ -128,10 +129,10 @@
     },
     {
       "kind": "state",
-      "path": "press.bar",
+      "path": "result.pre_end_ms",
       "t": 45,
       "window": 1.0,
-      "max": 3
+      "min": 1000
     },
     {
       "kind": "state",

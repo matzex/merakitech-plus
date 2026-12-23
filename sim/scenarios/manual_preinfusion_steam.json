@@ -1,0 +1,68 @@
+{
+  "name": "manual_preinfusion_steam",
+  "description": "PRE-INFUSION = MANUAL with steam: HOLD·STEAM starts steam during pre-infusion, a TAP on END PRE-INFUSION (touch) then ends pre-infusion while the steam runs on; the brew stops by weight",
+  "duration_s": 40,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "save",
+      "param": "preinfusion_switch",
+      "value": 2
+    },
+    {
+      "t": 4,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 8,
+      "target": "ui",
+      "cmd": "action",
+      "name": "steam"
+    },
+    {
+      "t": 11,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "steam_and_end"
+    },
+    {
+      "t": 12,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "preinf_end",
+      "ms": 90
+    },
+    {
+      "t": 15,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "extraction_steam"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "work_sta_seen",
+      "t0": 8.5,
+      "t1": 11.8,
+      "value": "0x5127"
+    },
+    {
+      "kind": "work_sta_seen",
+      "t0": 12.2,
+      "t1": 15,
+      "value": "0x5327"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "activity_stop",
+      "activity": "brew",
+      "reason_contains": "weight",
+      "t0": 20,
+      "t1": 39
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "name": "boiler_heating_blocks_start",
+  "description": "Cold boilers: brew + steam starts BLOCKED until their boiler is ready; then the brew starts",
+  "duration_s": 34,
+  "events": [
+    {
+      "t": 0.5,
+      "target": "sim",
+      "event": {
+        "type": "boilers",
+        "e": 700,
+        "s": 900,
+        "e_rate": 10.0,
+        "s_rate": 3.0
+      }
+    },
+    {
+      "t": 2.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "heating"
+    },
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 6,
+      "target": "ui",
+      "cmd": "action",
+      "name": "steam"
+    },
+    {
+      "t": 20,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "brew_ready_steam_heating"
+    },
+    {
+      "t": 21,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 25,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "brewing"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "phase_hold",
+      "t0": 1.5,
+      "t1": 14,
+      "value": "HEAT",
+      "min_ratio": 0.9
+    },
+    {
+      "kind": "toast",
+      "t": 3.6,
+      "window": 1.0,
+      "contains": "BRYGKEDLEN VARMER OP"
+    },
+    {
+      "kind": "toast",
+      "t": 6.6,
+      "window": 1.0,
+      "contains": "DAMPKEDLEN VARMER OP"
+    },
+    {
+      "kind": "word_hold",
+      "word": 22,
+      "t0": 1,
+      "t1": 20,
+      "min": 0,
+      "max": 0
+    },
+    {
+      "kind": "word_hold",
+      "word": 24,
+      "t0": 1,
+      "t1": 34,
+      "min": 0,
+      "max": 0
+    },
+    {
+      "kind": "phase",
+      "t": 20,
+      "window": 1,
+      "value": "READY"
+    },
+    {
+      "kind": "phase",
+      "t": 24,
+      "window": 1.5,
+      "value": "PRE"
+    }
+  ]
+}

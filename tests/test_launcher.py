@@ -220,6 +220,25 @@ def main():
     check("damaged current: the next start is previous", d == "exec /new_customer/merakiplus/rel/6.20-p/demo_v9 trial=0", d)
     replay(binary, tmp, "first install, trial start with no previous", "format=1\ncurrent=\nprevious=\npending=6.22-n\ntries=0\nlast=\n",
            expect_state="pending=6.22-n\ntries=1\n")
+    print("== remote access: telnet is back before the stock UI starts (docs/remote-access.md)")
+    nothing = "format=1\ncurrent=\nprevious=\npending=\ntries=0\nlast=\n"
+    for name, cmdline, want in (("no telnetd running", None, True),
+                                ("the firmware's telnetd -l sh running", b"telnetd\0-l\0sh\0", False),
+                                ("busybox telnetd running", b"busybox\0telnetd\0", False),
+                                ("only an unrelated process", b"/bin/sh\0-c\0telnetd\0", True)):
+        root = mkroot(tmp, nothing, rels=())
+        if cmdline is not None:
+            (root / "proc/412").mkdir()
+            (root / "proc/412/cmdline").write_bytes(cmdline)
+        rc, _, err = run(binary, root)
+        log = root / OTA.lstrip("/") / "launch.log"
+        txt = log.read_text() if log.exists() else ""
+        check(f"stock fallback, {name}: telnetd -l sh is {'started' if want else 'not started'} before the stock UI",
+              rc == 0 and ("would start telnetd -l sh" in txt) == want and "stock UI from slot A" in txt, txt + err)
+    root = mkroot(tmp, nothing, rels=())
+    rc, d, out = decision(binary, root)
+    check("--dry decides stock and starts nothing (no telnetd line in the log)", d == "exec /customer/demo_v9 trial=0" and
+          not (root / OTA.lstrip("/") / "launch.log").exists(), out)
     print(f"\nLAUNCHER TESTS: {'ALL PASS' if not FAILS else str(len(FAILS)) + ' FAIL: ' + ', '.join(FAILS)}"
           f"  ({N_CUTS} power-cut states replayed)")
     shutil.rmtree(tmp, ignore_errors=True)

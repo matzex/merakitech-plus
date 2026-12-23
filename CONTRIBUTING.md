@@ -18,8 +18,10 @@ Thank you for wanting to help! Issues and pull requests are welcome. Please writ
    (`/Users/<name>/…`) or md5 sums of files that contain secrets. Use placeholders
    (`<display-ip>`). CI and reviewers check this.
 4. **The UI may only send frames that the stock UI also sends**, and only through the frame policy
-   (write bands, range checks, CRC, ACK + one retransmit). Calibration, reboot, drain and back-flush
-   words are never sent. New commands require documentation in `docs/protocol.md` with evidence.
+   (write bands, range checks, CRC, ACK + one retransmit). Calibration, reboot and drain words are
+   never sent. The back-flush arm word (word 20 = 1) is sent only by the *SYSTEM › CLEANING* view, with
+   its own intent (`I_CLEAN`, `docs/protocol.md` §5.3). New commands require documentation in
+   `docs/protocol.md` with evidence.
 
 ## Development environment
 
@@ -50,11 +52,12 @@ python3 boot/test_switcher.py                             # the gesture switcher
 The **full** E2E suite (all scenarios, replay of recordings; about 5 minutes with `--parallel 8`) is not
 needed per local iteration. CI runs it in English on every pull request that changes code (see
 [How changes reach `main`](#how-changes-reach-main)), weekly, and on request (`workflow_dispatch`). CI does
-not run the Danish pass — run it yourself when a change touches the Danish strings or layout. Locally:
+not run the Danish or German passes — run them when a change touches those translations or the shared layout. Locally:
 
 ```sh
 python3 sim/run_e2e.py --all --parallel 8
 python3 sim/run_e2e.py --all --parallel 8 --ui-lang da    # Danish UI (not part of CI)
+python3 sim/run_e2e.py --all --parallel 8 --ui-lang de    # German UI (not part of CI)
 ```
 
 The UI's built-in self-test (layout, strings, frame policy, mutation probes) — requires the preview build:
@@ -72,8 +75,9 @@ The simulator can also be played interactively in the browser: `python3 sim/play
   Keep changes small and local; safety-critical functions (write queue, frame policy, start/stop
   recipes, boot push) are only changed together with a test that proves the behavior.
 - **Python:** standard library, no dependencies, Python 3.8 compatible.
-- **Strings:** all visible UI text exists in English **and** Danish (the string table in
-  `merakiplus.c`). The bilingual UI is a feature — keep both columns in sync.
+- **Strings:** keep English and Danish in the string table in `src/merakiplus.c` and German in
+  `src/merakiplus_de.h`, keyed by the same IDs. The UI self-test checks coverage, format arguments,
+  glyphs and available space on the round display.
 - **Language:** documentation, user-facing CLI messages and new code comments are in English. Some
   older code comments are still in Danish; translating them is a welcome contribution.
 
@@ -97,7 +101,7 @@ passed ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
 | Job | Runs for | What |
 |---|---|---|
-| `build + quick tests` | every PR and push | hygiene (vendor files, personal data, checksums), device + host builds, `bin/` drift check, UI self-test, simulator self-test, quick E2E, gesture switcher, launcher, signed manifests, installer/revert |
+| `build + quick tests` | every PR and push | hygiene (vendor files, personal data, checksums), device + host builds, `bin/` drift check (strict only when the PR changes `bin/` or bumps `VERSION`, else a report), UI self-test, simulator self-test, quick E2E, gesture switcher, launcher, signed manifests, installer/revert |
 | `full E2E gate` | PRs that touch **code**: `src/`, `sim/`, `boot/`, `build.sh` or `ci.yml` | all E2E scenarios against the English UI |
 
 A docs-only PR therefore needs only the quick gate; a code PR also needs the full E2E suite to be green.
@@ -113,10 +117,15 @@ The full suite also runs weekly and on request (`workflow_dispatch` with `full_e
    real machine — which model/firmware).
 3. Open the pull request against `main`. It is merged when `merge-gate` is green **and** a maintainer
    has approved it. If `main` moves on, update your branch (merge or rebase `main` into it).
-4. If you change the binaries in `bin/`, describe how they were built and update `bin/MD5SUMS`
-   **and** `BIN_MD5` + `BIN_SHA256` in `tools/merakiplus.py` (CI checks that they match). Build `bin/` with the **official**
-   zig 0.17.1 tarball from ziglang.org (not a distribution package such as Homebrew's) and its own
-   `ZIG_GLOBAL_CACHE_DIR`; only then are the files byte-identical to CI's fresh builds. The sounds in `audio/` are generated:
+4. **Do not rebuild `bin/` in a feature or fix PR.** The binaries are rebuilt once per release, in the release PR
+   ([docs/release-process.md](docs/release-process.md) §3); between releases `bin/` holds the last release's builds
+   and lags the source on purpose, so concurrent PRs do not collide on binaries and checksums. To run an unreleased
+   build on your own machine, build it yourself: `./build.sh` with the **official** zig 0.17.1 tarball from
+   ziglang.org (not a distribution package such as Homebrew's) and its own `ZIG_GLOBAL_CACHE_DIR`, then
+   `python3 tools/pin_bins.py` (copies the builds into `bin/` and updates `bin/MD5SUMS`, `BIN_MD5` + `BIN_SHA256` in
+   `tools/merakiplus.py` and `bin/README.md`), and install with `--allow-unsigned` — without committing `bin/`. A PR that
+   does change `bin/` (the release PR) is checked strictly: every reproducible file must be byte-identical to CI's
+   fresh builds. The sounds in `audio/` are generated:
    change `tools/gen_audio.py`, run it, and update `AUDIO_MD5` + `AUDIO_SHA256` in `tools/merakiplus.py`. Never commit
    audio or video files you did not make (no vendor `.mp3`/`.mp4`; `tests/hygiene.py` refuses them).
 5. Update `CHANGELOG.md` and the relevant documentation.
@@ -153,10 +162,9 @@ merging, as everyone else does. The owner uses pull requests for their own chang
 builds on their machines, so a release is a decision, not a side effect.
 
 **Version discipline.** Feature, fix and tooling PRs keep `VERSION` and `MERAKIPLUS_VERSION` at the last released
-version and add their `CHANGELOG.md` entry under `## [Unreleased]`, including a `### On the machine` subsection: 1–4
+version and add their `CHANGELOG.md` entry under `## [Unreleased]`, including a `### On the machine` subsection: 1–12
 bullets, plain ASCII, at most 36 characters each — the ultrashort release notes the display shows in SYSTEM › UPDATES
-(`tests/hygiene.py` checks it). A shipped binary they change is rebuilt with the unchanged version string. Only a release
-PR assigns a version.
+(`tests/hygiene.py` checks it). A shipped binary they change is rebuilt with the unchanged version string.
 
 1. A release PR bumps the version (`VERSION` in `tools/merakiplus.py` **and** `MERAKIPLUS_VERSION`
    in `src/merakiplus.c`), moves the `Unreleased` changelog entries into the new version and, for device changes,
@@ -170,8 +178,7 @@ PR assigns a version.
    — see [docs/signing.md](docs/signing.md). Only then can the release be installed: the installer is **signed by
    default** and refuses unsigned files unless `--allow-unsigned` is given (development builds).
 
-Details: [docs/release-process.md](docs/release-process.md). Do not bump the version or trigger the
-release workflow without prior agreement. CI may build and test any commit; publishing a release
+Details: [docs/release-process.md](docs/release-process.md). CI may build and test any commit; publishing a release
 (version tag + assets) and signing it are reserved to the maintainer.
 
 ## Bug reports

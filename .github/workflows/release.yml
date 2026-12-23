@@ -166,9 +166,11 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p dist
-          files="merakiplus merakiplus_snd merakiplus_upd merakiplus_nfc merakiplus_boot switcher grab_shim.so start.wav ready_extract.wav ready_steam.wav notes.txt THIRD-PARTY-NOTICES merakiplus_sim_arm merakiplus_sim-linux-x86_64 merakiplus_sim-macos-arm64"
+          files="merakiplus merakiplus_snd merakiplus_upd merakiplus_nfc merakiplus_boot switcher grab_shim.so start.wav ready_extract.wav ready_steam.wav notes.txt THIRD-PARTY-NOTICES merakiplus_sim_arm merakiplus_sim-linux-x86_64 merakiplus_sim-macos-arm64 merakiplus-installer.pyz"
           cp THIRD-PARTY-NOTICES dist/   # BearSSL / Zig std / musl (MIT): published with the binaries (also built into merakiplus_upd)
           cp bin/merakiplus bin/merakiplus_snd bin/merakiplus_upd bin/merakiplus_nfc bin/merakiplus_boot bin/switcher bin/grab_shim.so audio/*.wav bin/merakiplus_sim_arm bin/merakiplus_sim-linux-x86_64 bin/merakiplus_sim-macos-arm64 dist/
+          # the one-file installer (a zipapp of tools/merakiplus.py; byte-reproducible, sign_release.py rebuilds it)
+          python3 tools/make_pyz.py dist/merakiplus-installer.pyz
           # OTA phase 3: the display's ultrashort release notes (CHANGELOG "### On the machine"); no valid ones = no release
           python3 tools/release_notes.py "$VERSION" --device > dist/notes.txt
           (cd dist && md5sum $files > MD5SUMS && sha256sum $files > SHA256SUMS)
@@ -220,7 +222,7 @@ jobs:
         run: |
           set -eu
           title="Meraki+ ${TAG}"
-          assets="dist/merakiplus dist/merakiplus_snd dist/merakiplus_upd dist/merakiplus_nfc dist/merakiplus_boot dist/switcher dist/grab_shim.so dist/start.wav dist/ready_extract.wav dist/ready_steam.wav dist/notes.txt dist/THIRD-PARTY-NOTICES dist/merakiplus_sim_arm dist/merakiplus_sim-linux-x86_64 dist/merakiplus_sim-macos-arm64 dist/MD5SUMS dist/SHA256SUMS dist/manifest.unsigned.json"
+          assets="dist/merakiplus dist/merakiplus_snd dist/merakiplus_upd dist/merakiplus_nfc dist/merakiplus_boot dist/switcher dist/grab_shim.so dist/start.wav dist/ready_extract.wav dist/ready_steam.wav dist/notes.txt dist/THIRD-PARTY-NOTICES dist/merakiplus_sim_arm dist/merakiplus_sim-linux-x86_64 dist/merakiplus_sim-macos-arm64 dist/merakiplus-installer.pyz dist/MD5SUMS dist/SHA256SUMS dist/manifest.unsigned.json"
           if state=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [ "$state" = "true" ]; then
               echo "::notice::draft $TAG already exists — not touched. Sign it (tools/sign_release.py sign $TAG --upload), or delete it and re-run to rebuild."

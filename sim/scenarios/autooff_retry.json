@@ -1,0 +1,114 @@
+{
+  "name": "autooff_retry",
+  "description": "Auto off after lost commands: retry succeeds on link recovery",
+  "duration_s": 16,
+  "events": [
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "idle",
+      "age_s": 1797
+    },
+    {
+      "t": 5.7,
+      "target": "sim",
+      "event": {
+        "type": "link",
+        "state": "silent"
+      }
+    },
+    {
+      "t": 8.5,
+      "target": "sim",
+      "event": {
+        "type": "link",
+        "state": "up"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "power.state",
+      "t0": 7,
+      "t1": 8,
+      "mode": "all",
+      "equals": "turning_off"
+    },
+    {
+      "kind": "cmd6",
+      "field": "retx",
+      "op": ">=",
+      "value": 2
+    },
+    {
+      "kind": "state",
+      "path": "power.state",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": "off"
+    },
+    {
+      "kind": "state",
+      "path": "power.fails",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "power.offs",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "power.backlight_off",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "sched.auto_offs",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "audio.n_start_jingle",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 0,
+      "words": [
+        0,
+        0
+      ],
+      "t0": 8.5,
+      "t1": 10
+    },
+    {
+      "kind": "sim_log",
+      "assert": "dvale_seen",
+      "t0": 8.5,
+      "t1": 10
+    }
+  ],
+  "ui_only": true,
+  "universal": {
+    "no_cmd6_fail": true
+  }
+}

@@ -1,0 +1,350 @@
+{
+  "name": "wifi_setup",
+  "description": "SYSTEM › WI-FI (issue #52): CHANGE opens the network list (the supplicant's cache at once, 7 names after the model's scan: one row per name, the hidden one left out, a UTF-8 name decoded); a WPA3-only network is refused with a toast; a WPA2 network asks for its password (empty, never pre-filled, shown as * — also in the SIM's state); 5 characters are refused, 11 go on to CONNECT TO; CONNECT writes ssid + password + wifionoff to config.json in one write, tells the running wpa_supplicant to RECONFIGURE (no restart, no kill), the view is over SYSTEM again and says CONNECTED once the new network is joined. No frame goes to the controller.",
+  "duration_s": 25,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 1,
+      "target": "ui",
+      "cmd": "page",
+      "name": "wifi"
+    },
+    {
+      "t": 2,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "wifi-view"
+    },
+    {
+      "t": 2.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 3.3,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "list-cache"
+    },
+    {
+      "t": 6.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "list"
+    },
+    {
+      "t": 7,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "net_3",
+      "ms": 90
+    },
+    {
+      "t": 10.8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "net_1",
+      "ms": 90
+    },
+    {
+      "t": 11.8,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "keyboard-password"
+    },
+    {
+      "t": 12.2,
+      "target": "ui",
+      "cmd": "kbd",
+      "text": "short"
+    },
+    {
+      "t": 12.35,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "reveal",
+      "ms": 90
+    },
+    {
+      "t": 12.8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "key_done",
+      "ms": 90
+    },
+    {
+      "t": 13.8,
+      "target": "ui",
+      "cmd": "kbd",
+      "text": "er-pw1"
+    },
+    {
+      "t": 14.4,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "key_done",
+      "ms": 90
+    },
+    {
+      "t": 15.4,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "connect-to"
+    },
+    {
+      "t": 15.8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 16.8,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "saved"
+    },
+    {
+      "t": 23,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "connected"
+    },
+    {
+      "t": 23.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "close",
+      "ms": 90
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 2,
+      "window": 0.6,
+      "equals": "wifi"
+    },
+    {
+      "kind": "state",
+      "path": "wifi.status",
+      "t": 2,
+      "window": 0.6,
+      "contains": "192.168.1.100"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 3.3,
+      "window": 0.6,
+      "equals": "wifi_list"
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.n",
+      "t": 3.3,
+      "window": 0.3,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.scanning",
+      "t": 3.3,
+      "window": 0.3,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.n",
+      "t": 6.5,
+      "window": 0.6,
+      "equals": 7
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.names",
+      "t": 6.5,
+      "window": 0.6,
+      "contains": "'Caf? \"Corner\"'"
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.names",
+      "t": 6.5,
+      "window": 0.6,
+      "not_contains": "''"
+    },
+    {
+      "kind": "toast",
+      "t": 7.4,
+      "window": 0.5,
+      "contains": "KUN WPA/WPA2"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 7.6,
+      "window": 0.2,
+      "equals": "wifi_list"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.field",
+      "t": 11.8,
+      "window": 0.6,
+      "equals": "wifi_password"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.text",
+      "t": 11.8,
+      "window": 0.6,
+      "equals": ""
+    },
+    {
+      "kind": "state",
+      "path": "wifi.wizard.from_list",
+      "t": 11.8,
+      "window": 0.6,
+      "equals": true
+    },
+    {
+      "kind": "toast",
+      "t": 13.2,
+      "window": 0.5,
+      "contains": "8 TIL 63"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 15.4,
+      "window": 0.6,
+      "equals": "wifi_connect"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.text",
+      "t": 12.6,
+      "window": 0.25,
+      "equals": "*****"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.reveal",
+      "t": 12.65,
+      "window": 0.1,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "shown.hero",
+      "t": 15.4,
+      "window": 0.6,
+      "contains": "Caf? \"Corner\""
+    },
+    {
+      "kind": "toast",
+      "t": 16.6,
+      "window": 0.6,
+      "contains": "GEMT · FORBINDER"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 16.8,
+      "window": 0.6,
+      "equals": "wifi"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 16.8,
+      "window": 0.6,
+      "equals": "sys"
+    },
+    {
+      "kind": "config",
+      "field": "ssid",
+      "t": 17,
+      "value": "Café \"Corner\""
+    },
+    {
+      "kind": "config",
+      "field": "password",
+      "t": 17,
+      "value": "shorter-pw1"
+    },
+    {
+      "kind": "config",
+      "field": "wifionoff",
+      "t": 17,
+      "value": 1
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t": 17,
+      "window": 0.6,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "wifi.reconfigures",
+      "t": 17,
+      "window": 0.6,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.on",
+      "t": 17,
+      "window": 0.6,
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "net.wpa_starts",
+      "t0": 2,
+      "t1": 24,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "wifi.status",
+      "t": 23,
+      "window": 0.8,
+      "contains": "CONNECTED"
+    },
+    {
+      "kind": "state",
+      "path": "net.state",
+      "t": 23,
+      "window": 0.8,
+      "equals": "up"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 0.5,
+      "t1": 25,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "name": "autooff_missing_echo",
+  "description": "Auto off when the MCU applies PowerOff but drops the write echo",
+  "duration_s": 14,
+  "events": [
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "idle",
+      "age_s": 1797
+    },
+    {
+      "t": 4,
+      "target": "sim",
+      "cmd": "ack_profile",
+      "profile": "no_ack"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "power",
+      "t": 4,
+      "window": 0.5,
+      "value": "on"
+    },
+    {
+      "kind": "state",
+      "path": "sched.auto_off",
+      "t": 4,
+      "window": 0.5,
+      "equals": 30
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 0,
+      "words": [
+        0,
+        0
+      ],
+      "t0": 5.8,
+      "t1": 7.5
+    },
+    {
+      "kind": "sim_log",
+      "assert": "dvale_seen",
+      "t0": 5.8,
+      "t1": 7.5
+    },
+    {
+      "kind": "state",
+      "path": "power.state",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": "off"
+    },
+    {
+      "kind": "state",
+      "path": "power.fails",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "power.offs",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "power.presses",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "sched.auto_offs",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "power.backlight_off",
+      "t0": 8,
+      "t1": 13,
+      "mode": "all",
+      "equals": true
+    },
+    {
+      "kind": "sim_log",
+      "assert": "acks_dropped_min",
+      "value": 1
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_acks_between",
+      "t0": 5,
+      "t1": 13
+    }
+  ],
+  "ui_only": true
+}

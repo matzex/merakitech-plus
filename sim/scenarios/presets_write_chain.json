@@ -1,0 +1,247 @@
+{
+  "name": "presets_write_chain",
+  "description": "PRESETS write, full chain (docs/presets-spec.md §6): the UI starts the REAL helper (fake-reader TEST build behind sim/fixtures/nfc/nfc_sim.py, TEST key only). A tapped tag is collected and applied; its preset is edited (+0.2 g dose) and WRITE TAG puts the helper in write mode; the same tag comes back still carrying the original — another recipe: it is saved as its own entry, a tap on REPLACE does nothing, a 1.5 s HOLD writes it (the helper writes, reads back and answers); UNDO puts the original back. A tag in write mode is never applied to the machine; config.json is never written.",
+  "duration_s": 30,
+  "ui_only": true,
+  "ui_env": {
+    "MERAKIPLUS_NFC_BIN": "{sim}/fixtures/nfc/nfc_sim.py",
+    "MERAKIPLUS_NFC_SIM_TAGS": "2:example.mct 5:- 14:example.mct"
+  },
+  "events": [
+    {
+      "t": 0.5,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 12
+      }
+    },
+    {
+      "t": 7,
+      "target": "ui",
+      "cmd": "page",
+      "name": "presets"
+    },
+    {
+      "t": 8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "bean_0",
+      "ms": 90
+    },
+    {
+      "t": 9.2,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "tile_dose",
+      "ms": 90
+    },
+    {
+      "t": 10.2,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "plus",
+      "ms": 90
+    },
+    {
+      "t": 10.8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "plus",
+      "ms": 90
+    },
+    {
+      "t": 11.4,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 12.6,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "write",
+      "ms": 90
+    },
+    {
+      "t": 13.6,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "write-wait"
+    },
+    {
+      "t": 15.4,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "write-other-recipe"
+    },
+    {
+      "t": 15.8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "replace",
+      "ms": 90
+    },
+    {
+      "t": 17,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "replace",
+      "ms": 1800
+    },
+    {
+      "t": 22,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "write-done"
+    },
+    {
+      "t": 23,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "undo",
+      "ms": 90
+    },
+    {
+      "t": 27,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "write-undone"
+    },
+    {
+      "t": 28,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "done",
+      "ms": 90
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 4,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 9,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 12.2,
+      "window": 0.8,
+      "contains": "'src': 'edit'"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 13.6,
+      "window": 0.8,
+      "equals": "write"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 13.6,
+      "window": 0.8,
+      "equals": "wait"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 15.4,
+      "window": 0.8,
+      "equals": "verify"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.kind",
+      "t": 15.4,
+      "window": 0.8,
+      "equals": "cs"
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 15.4,
+      "window": 0.8,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 16.9,
+      "window": 0.4,
+      "equals": "verify"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 22,
+      "window": 0.8,
+      "equals": "done"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.undo",
+      "t": 22,
+      "window": 0.8,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 27,
+      "window": 0.8,
+      "equals": "undone"
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 27,
+      "window": 0.8,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 29.5,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 6,
+      "t1": 29.5,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t": 29.5,
+      "window": 0.8,
+      "equals": 0
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    }
+  ]
+}

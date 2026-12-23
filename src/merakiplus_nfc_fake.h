@@ -7,19 +7,25 @@
  * Environment (tests/test_nfc.py):
  *   MERAKIPLUS_NFC_TAG        a "slot" file; its first line is the .mct on the reader plus optional knobs, re-read at every
  *                             antenna-on:  <path.mct> [uid=<8|14 hex>] [sak=<hex>] [keya=<12 hex>] [remove_after=<n reads>]
- *                             [ro=1] (block 1 is write-protected: NAK) [drop_write=1] (the tag leaves between command and data)
+ *                             [ro=1] (every block is write-protected: NAK) [drop_write=1] (the tag leaves between command and data)
+ *                             [tear_after=<n>] (the tag leaves at its n+1-th WRITE: a write cut off part-way)
  *                             missing/empty = no tag. remove_after: the tag leaves after n READs (until the slot changes).
+ *                             What the driver writes is kept in memory for that .mct path for the rest of the process;
+ *                             [persist=1] also keeps it in <path>.written (an .mct read instead of <path>), across processes.
  *   MERAKIPLUS_NFC_LOG        append one line per chip-level event: open, close, softreset, version, antenna-on,
  *                             antenna-off, crypto1-off, wupa, reqa, anticoll <cl>, select <cl>, auth <blk> ok|fail,
- *                             read <blk>, hlta, "write 1 <hex>" (block 1 only, kept in memory for this path), and "WRITE-CLASS COMMAND 0x.." for any
- *                             other write command (then the process exits with code 86).
+ *                             read <blk>, hlta, "write <blk> <hex>" (block 1 and the data blocks of sectors 1..8 only, each
+ *                             authenticated to its sector, honouring the trailer's access bits), and "WRITE-CLASS COMMAND 0x.."
+ *                             for any other write: block 0, block 2, a sector trailer, a block past 34, a WRITE without a valid
+ *                             CRC or authentication, INCREMENT/DECREMENT/RESTORE/TRANSFER, an Ultralight WRITE (then the process
+ *                             exits with code 86).
  *   MERAKIPLUS_NFC_FAKE_CHIP  "absent" (the bus cannot be opened), "ver0" (VersionReg reads 0), or a hex VersionReg value
  *                             (default 0x92). */
 #define FAKE_EXIT_WRITE 86
 static struct {
     uint8_t reg[64], fifo[64]; int fifo_n, fifo_r, cmd, crypto, ant, err, last_bits;
     char slot[600];                                   /* the slot line the tag was loaded from */
-    int present, removed, reads, remove_after, ro, drop_write, wpend, ext_set; char ext_path[600], slotpath[600]; uint8_t ext[16];
+    int persist, present, removed, reads, writes, remove_after, tear_after, ro, drop_write, wpend; char wpath[600], slotpath[600]; uint64_t wset; uint8_t wblk[64][16];
     uint8_t blk[64][16], uid[7], keya[6], sak; int uidn;
     enum { TS_OFF=0, TS_IDLE, TS_HALT, TS_READY, TS_READY2, TS_ACTIVE, TS_AUTH } ts; int ts_halted, auth_sec, cl1_done;
 } M;
@@ -34,11 +40,13 @@ static void m_load_tag(void){
     const char*sp=getenv("MERAKIPLUS_NFC_TAG"); char line[600]="";
     if(sp&&*sp){ FILE*f=fopen(sp,"r"); if(f){ if(!fgets(line,sizeof line,f)) line[0]=0; fclose(f); } }
     line[strcspn(line,"\r\n")]=0;
-    if(strcmp(line,M.slot)){ snprintf(M.slot,sizeof M.slot,"%s",line); M.removed=0; M.reads=0; }
+    if(strcmp(line,M.slot)){ snprintf(M.slot,sizeof M.slot,"%s",line); M.removed=0; M.reads=0; M.writes=0; }
     M.present=0; if(!line[0]||M.removed) return;
     char cp[600]; snprintf(cp,sizeof cp,"%s",line);
     char*path=strtok(cp," "); if(!path) return;
-    FILE*f=fopen(path,"r"); if(!f) return;
+    char wp[620]; snprintf(wp,sizeof wp,"%s.written",path);
+    int persist=strstr(line," persist=1")!=NULL;
+    FILE*f=persist?fopen(wp,"r"):NULL; if(!f) f=fopen(path,"r"); if(!f) return;
     memset(M.blk,0,sizeof M.blk); char l[128]; int sec=-1,ln=0;
     while(fgets(l,sizeof l,f)){
         l[strcspn(l,"\r\n")]=0;
@@ -47,18 +55,25 @@ static void m_load_tag(void){
     }
     fclose(f);
     memcpy(M.uid,M.blk[0],4); M.uidn=4; M.sak=M.blk[0][5]?M.blk[0][5]:0x08;
-    if(M.ext_set&&!strcmp(M.ext_path,path)) memcpy(M.blk[1],M.ext,16);                  /* what the driver wrote earlier in this run */
+    if(M.wset&&!strcmp(M.wpath,path)) for(int b=0;b<64;b++) if(M.wset>>b&1) memcpy(M.blk[b],M.wblk[b],16);   /* what the driver wrote earlier in this run */
     snprintf(M.slotpath,sizeof M.slotpath,"%s",path);
-    memset(M.keya,0xFF,6); M.remove_after=-1; M.ro=M.drop_write=0;
+    memset(M.keya,0xFF,6); M.remove_after=-1; M.tear_after=-1; M.ro=M.drop_write=0;
     for(char*k=strtok(NULL," ");k;k=strtok(NULL," ")){
         if(!strncmp(k,"uid=",4)){ int n=(int)strlen(k+4)/2; if((n==4||n==7)&&hexn(k+4,M.uid,n)) M.uidn=n; }
         else if(!strncmp(k,"sak=",4)){ uint8_t s; if(hexn(k+4,&s,1)) M.sak=s; }
         else if(!strncmp(k,"keya=",5)) hexn(k+5,M.keya,6);
         else if(!strncmp(k,"remove_after=",13)) M.remove_after=atoi(k+13);
+        else if(!strncmp(k,"tear_after=",11)) M.tear_after=atoi(k+11);
         else if(!strcmp(k,"ro=1")) M.ro=1;
         else if(!strcmp(k,"drop_write=1")) M.drop_write=1;
     }
+    M.persist=persist;
     M.present=1;
+}
+static void m_persist(void){                                                            /* persist=1: the tag as written, as an .mct */
+    char wp[620]; snprintf(wp,sizeof wp,"%s.written",M.slotpath); FILE*f=fopen(wp,"w"); if(!f) return;
+    for(int sec=0;sec<16;sec++){ fprintf(f,"+Sector: %d\n",sec); for(int b=0;b<4;b++){ for(int i=0;i<16;i++) fprintf(f,"%02X",M.blk[sec*4+b][i]); fprintf(f,"\n"); } }
+    fclose(f);
 }
 static int bus_open(void){
     bus_err=0; const char*c=getenv("MERAKIPLUS_NFC_FAKE_CHIP");
@@ -72,17 +87,25 @@ static void m_timeout(void){ M.fifo_n=0; M.fifo_r=0; M.reg[R_COMIRQ]|=0x01; M.er
 static void m_to_idle(void){ M.ts=M.ts_halted?TS_HALT:TS_IDLE; M.crypto=0; }
 static void m_transceive(int txbits){
     uint8_t f[64]; int n=M.fifo_n; memcpy(f,M.fifo,(size_t)n); M.fifo_n=0;
-    if(M.wpend){                                                                         /* the 16 data bytes of the one allowed write */
-        M.wpend=0; uint8_t a=0x0A; uint16_t c=n==18?crc_a(f,16):0;
+    if(M.wpend){                                                                         /* the 16 data bytes of an allowed write */
+        int b=M.wpend; M.wpend=0; uint8_t a=0x0A; uint16_t c=n==18?crc_a(f,16):0;
         if(!M.present||!M.ant||n!=18||f[16]!=(uint8_t)c||f[17]!=(uint8_t)(c>>8)){ m_to_idle(); m_timeout(); return; }
-        memcpy(M.blk[1],f,16); memcpy(M.ext,f,16); M.ext_set=1; snprintf(M.ext_path,sizeof M.ext_path,"%s",M.slotpath);
+        memcpy(M.blk[b],f,16);
+        if(strcmp(M.wpath,M.slotpath)){ M.wset=0; snprintf(M.wpath,sizeof M.wpath,"%s",M.slotpath); }
+        memcpy(M.wblk[b],f,16); M.wset|=(uint64_t)1<<b; M.writes++;
         char h[33]; for(int i=0;i<16;i++) snprintf(h+2*i,3,"%02x",f[i]);
-        mlog("write 1 %s",h); m_reply(&a,1,4); return;
+        mlog("write %d %s",b,h); if(M.persist) m_persist(); m_reply(&a,1,4); return;
     }
-    if(n==4&&f[0]==0xA0&&f[1]==1&&M.ts==TS_AUTH&&M.auth_sec==0&&M.present&&M.ant){
-        uint8_t a=M.ro?0x04:0x0A;
-        if(M.drop_write){ M.removed=1; M.present=0; m_timeout(); return; }
-        if(M.ro) m_to_idle(); else M.wpend=1;
+    if(n==4&&f[0]==0xA0){                                                                /* WRITE: only block 1 and the data blocks of sectors 1..8 */
+        int b=f[1]; uint16_t c=crc_a(f,2);
+        int allowed=f[2]==(uint8_t)c&&f[3]==(uint8_t)(c>>8)&&M.ts==TS_AUTH&&b/4==M.auth_sec&&(b==1||(b>=4&&b<=34&&b%4!=3));
+        if(!allowed){ mlog("WRITE-CLASS COMMAND 0x%02X block %d",f[0],b); _exit(FAKE_EXIT_WRITE); }
+        if(!M.present||!M.ant){ m_timeout(); return; }
+        if(M.drop_write||(M.tear_after>=0&&M.writes>=M.tear_after)){ M.removed=1; M.present=0; m_timeout(); return; }
+        const uint8_t*tr=M.blk[b/4*4+3]; int j=b%4;                                      /* access bits: C1C2C3 = 000 lets key A write */
+        int bits=((tr[7]>>(4+j))&1)|((tr[8]>>j)&1)|((tr[8]>>(4+j))&1);
+        uint8_t a=(M.ro||(b>=4&&bits))?0x04:0x0A;
+        if(a==0x04) m_to_idle(); else M.wpend=b;
         m_reply(&a,1,4); return;
     }
     if(n>0){ uint8_t c=f[0]; if(c==0xA0||c==0xA2||c==0xC0||c==0xC1||c==0xC2||c==0xB0){ mlog("WRITE-CLASS COMMAND 0x%02X",c); _exit(FAKE_EXIT_WRITE); } }

@@ -29,6 +29,11 @@ firmware, which Meraki+ uses but did not create and cannot fix; please report th
 manufacturer. Until fixed, isolate the machine on its own network/VLAN and block inbound access (see
 the README section *Security and OTA*).
 
+What Meraki+ does about the telnet server **is** in scope: while it runs, Meraki+ keeps the server closed and
+opens it only from the screen (*SYSTEM › REMOTE ACCESS*, [docs/remote-access.md](docs/remote-access.md)). A way to
+reach port 23 while Meraki+ runs and REMOTE ACCESS reads *CLOSED*, or a window that does not close, is a bug we want
+to hear about. Telnet while the stock UI runs is not; that is the firmware.
+
 ## Release signatures
 
 From v6.23, releases carry `manifest.json` + `manifest.sig` (Ed25519, signed offline by the maintainer; CI cannot

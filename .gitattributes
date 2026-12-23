@@ -3,3 +3,8 @@
 # folded diff hides nothing that CI does not check. Nothing else is folded: this file decides what reviewers see, so it
 # is a trust anchor itself (.github/CODEOWNERS) — never mark our own sources (or the generated anchors header) here.
 third_party/** linguist-vendored
+
+# Line endings: the shell scripts must keep LF even in a Windows clone (git's core.autocrlf would otherwise give them
+# CRLF, and bash then fails on the first line in WSL / Git Bash); the Windows wrappers are batch files and keep CRLF.
+*.sh text eol=lf
+*.cmd text eol=crlf

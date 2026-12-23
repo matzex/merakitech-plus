@@ -5,17 +5,17 @@ Starts sandbox + mcu_sim + UI client in one call (reuses run_e2e.py's
 launch mechanics) and serves a local web viewer where you can click around
 the UI with a simulated MCU and data:
 
-  python3 sim/play.py [--ui-bin PATH] [--port 8765] [--lang en|da]
+  python3 sim/play.py [--ui-bin PATH] [--port 8765] [--lang en|da|de]
                       [--scenario idle|brew|steam_auto|...]
                       [--ack normal|observed_v3|no_ack|lossy]
 
 * The UI binary is auto-detected (build/merakiplus_sim, MERAKIPLUS_SIM_BIN,
-  --ui-bin). Until Fable's v6.4 SIM build lands, it runs against the reference
-  client (sim/ref_client.py): protocol/state play with a simple fb emulation
-  (placeholder graphics + state panel). Full visual play requires the v6.4 binary.
+  --ui-bin). Without a SIM build it runs against the reference client
+  (sim/ref_client.py): protocol/state play with a simple fb emulation
+  (placeholder graphics + state panel). Full visual play needs the SIM binary.
 * Viewer: live fb (PNG ~6 Hz), state panel, protocol log, click→touch
   (evdev FIFO, tinj_hold format), hold ≥650 ms = hold-for-start, right-click =
-  gesture test (v6.12: center hold ≥5 s + corner fallback, real switcher_host in file mode).
+  gesture test (center hold ≥5 s + corner fallback, real switcher_host in file mode).
 * Control panel: activities, fault injection (E1/E2/E3), CRC garbage,
   offline/back online, live ACK profile, language (lang file + config), boot flag,
   runtime switch (dry), MCU restart, speed 1×/2×/8×, pause, snapshot
@@ -35,8 +35,6 @@ import json
 import os
 import shutil
 import signal
-import socket
-import struct
 import sys
 import threading
 import time
@@ -55,7 +53,7 @@ from proto import (W, H, FB_BYTES, touch_raw, evdev_event,
                    EV_SYN, EV_KEY, EV_ABS, SYN_REPORT, BTN_TOUCH,
                    ABS_X, ABS_Y, ABS_MT_POSITION_X, ABS_MT_POSITION_Y,
                    ABS_MT_TRACKING_ID)
-from run_e2e import ScenarioRun, Ctrl, find_ui_bin
+from run_e2e import ScenarioRun, find_ui_bin
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -112,10 +110,9 @@ def md5_file(path):
         return None
 
 
-# ---------------------------------------------------------------- play-session
 # ---------------------------------------------------------------- NFC tags (the CoffeeSense card in the viewer)
-# The UI starts the REAL helper (fake-reader TEST build) through sim/fixtures/nfc/nfc_sim.py; play only moves tags on and
-# off the modelled reader. The tags are generated here under the published TEST key. A tag keeps what the UI writes to it
+# The UI starts the real helper (fake-reader TEST build) through sim/fixtures/nfc/nfc_sim.py; play only moves tags on and
+# off the modelled reader. Tags are generated here under the published TEST key. A tag keeps what the UI writes to it
 # (the roast date record in block 1) until "Reset sandbox".
 NFC_SIM = HERE / "fixtures" / "nfc" / "nfc_sim.py"
 NFC_FAKE = ROOT / "build" / "merakiplus_nfc_fake"
@@ -160,7 +157,7 @@ class Play:
         self.gen = 0                    # session-generation (reset/restart)
         self.sr = None                  # ScenarioRun (reused launch mechanics)
         self.ui_bin = None if args.force_reference else find_ui_bin(args.ui_bin)
-        self.ui_lang = args.lang        # "en"/"da" (merakiplus's own lang file)
+        self.ui_lang = args.lang        # "en"/"da"/"de" (merakiplus's own lang file)
         self.fault_idx = 0
         self.link_closed = False
         self.ui_intentional = False     # true while we stop the UI ourselves
@@ -209,7 +206,7 @@ class Play:
             self.sr = ScenarioRun(self._build_scen(), run_dir, ui_bin=self.ui_bin)
             sr = self.sr
             sr.make_sandbox()
-            # UI language file (v6.3+): "en"/"da" — merakiplus's own labels, not config
+            # UI language file: "en"/"da"/"de" — merakiplus's own labels, not config
             lang_path = sr.sandbox / "new_customer" / "merakiplus" / "lang"
             lang_path.parent.mkdir(parents=True, exist_ok=True)
             lang_path.write_text(self.ui_lang)
@@ -458,7 +455,7 @@ class Play:
 
     def inject_swipe(self, x0, y0, x1, y1, ms=260):
         """Drag/swipe: down at (x0,y0) → interpolated MOVE records → up at (x1,y1).
-        Since v6.17 merakiplus has no page carousel: a horizontal drag to the RIGHT (>= 60 px) is
+        merakiplus has no page carousel: a horizontal drag to the RIGHT (>= 60 px) is
         'back' on every page/editor but HOME; a vertical drag scrolls lists/DIAGNOSE."""
         x0 = max(0, min(W - 1, int(x0))); y0 = max(0, min(H - 1, int(y0)))
         x1 = max(0, min(W - 1, int(x1))); y1 = max(0, min(H - 1, int(y1)))
@@ -534,7 +531,7 @@ class Play:
         return r
 
     def gesture(self, presses=3, mode="center"):
-        """v6.12: the switcher's default gesture = CENTER hold ≥5 s (one finger, radius 40
+        """The switcher's default gesture = CENTER hold ≥5 s (one finger, radius 40
         around (240,240)); mode='corner' tests the fallback (3×1.6 s in the corner box).
         run_e2e.run_gesture inherits os.environ and uses the sim's stream range 4095 →
         SWITCHER_RAW_MAX=4095 + SWITCHER_GESTURE are set temporarily (the switcher's
@@ -580,8 +577,8 @@ class Play:
         return r
 
     def set_lang(self, lang):
-        if lang not in ("en", "da"):
-            return {"ok": False, "error": "lang must be en|da"}
+        if lang not in ("en", "da", "de"):
+            return {"ok": False, "error": "lang must be en|da|de"}
         self.ui_lang = lang
         with self.lock:
             sr = self.sr
@@ -604,8 +601,7 @@ class Play:
             # the reference client has no i18n; the config language is reloaded
             self._ui_call({"cmd": "config_reload"})
         return {"ok": True, "lang": lang, "ui_restarted": restarted,
-                "note": "DA is not one of stock's 11 languages — merakiplus's labels are "
-                        "fixed Danish/English via the lang file (v6.3+)"}
+                "note": "Meraki+'s display language is stored separately from the stock setting."}
 
     def link(self, state):
         r = self._sim_call({"cmd": "inject", "event": {"type": "link", "state": state}})
@@ -941,7 +937,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/link":
             return play.link(b.get("state", "up"))
         if path == "/api/boilers":
-            # v6.18 (additive): boiler temperatures + the heat-stage model (words 62/63) for the sound engine
+            # boiler temperatures + the heat-stage model (words 62/63) for the sound engine
             ev = {"type": "boilers"}
             for k in ("e", "s", "e_rate", "s_rate"):
                 if k in b:
@@ -949,6 +945,10 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("model") is False:
                 ev["model"] = False
             return play._sim_call({"cmd": "inject", "event": ev})
+        if path == "/api/scale":
+            # something on the brew scale at rest (word 39, 0.1 g): HOME's rest face shows its weight
+            g = float(b.get("g", 0))
+            return play._sim_call({"cmd": "inject", "event": {"type": "set_reg", "word": 39, "value": int(round(g * 10)) & 0xFFFF}})
         if path == "/api/ack":
             return play._sim_call({"cmd": "ack_profile", "profile": b.get("profile", "normal")})
         if path == "/api/speed":
@@ -1017,8 +1017,8 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------- smoke
 def run_smoke(play, base):
     """Headless smoke: viewer pages + touch/API injection + state changes.
-    Runs against the reference client now; the same checks run against the v6.4 binary
-    once it lands (auto-detect) = full visual smoke."""
+    Runs against the reference client without a SIM build; the same checks run against
+    the SIM binary when one is found (auto-detect) = full visual smoke."""
     import urllib.request
     import urllib.error
     checks = []
@@ -1184,7 +1184,7 @@ def main():
                     help="start with EMA-smoothed sensor values (smooth graph); can be toggled in the viewer")
     ap.add_argument("--host", default="127.0.0.1",
                     help="bind address; use 0.0.0.0 to reach the viewer from other machines on the LAN")
-    ap.add_argument("--lang", choices=["en", "da"], default="da",
+    ap.add_argument("--lang", choices=["en", "da", "de"], default="da",
                     help="UI language (merakiplus's lang file; default da)")
     ap.add_argument("--scenario", help="scenario name: uses its config/sim part "
                     "(not the timeline) as the starting point")

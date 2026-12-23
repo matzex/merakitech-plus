@@ -6,9 +6,10 @@ The controller firmware (MEM03 5.1.4) has two modes, **120 V** and **220 V**. A 
 machine** on 120 V stops at power-on with an **E1 mains-voltage error**, and the same happens the
 other way round. The machine is **not dual-voltage**.
 
-Meraki+ has been tested on a 230 V / 50 Hz machine only. Everything below about 120 V comes from
-static analysis of the controller firmware and the stock UI, plus the vendor's published specs. It
-has not been run on a 120 V machine.
+Meraki+ is developed and hardware-verified on a 230 V / 50 Hz machine only. Everything below about
+120 V comes from static analysis of the controller firmware and the stock UI, plus the vendor's
+published specs. One owner of a 120 V machine reports that v6.26 installs, grinds, brews, steams and
+reverts (README, *Compatibility*); the details below have not been checked on a 120 V machine.
 
 ## What the controller firmware does
 
@@ -38,14 +39,13 @@ payload `[flag, 120|220]` → product task `0x55CA`; factory-test task `pcb_prod
 - Meraki+: the **MAINS** cell at the top of *DIAGNOSTICS* shows word 49 / word 61 as `V · HZ`. E1 bit 0 is
   shown on HOME as **PROBLEM WITH MAINS VOLTAGE**. Meraki+ has no other mains logic.
 
-**One known Meraki+ caveat on 120 V machines: the pressure estimate.** Meraki+'s ≈BAR estimate is
-anchored to the pre-infusion plateau of word 51 measured on a 220 V machine (raw 358 = 4 bar, see
-[calibration.md](calibration.md)). The controller regulates word 51 to targets that depend on the
-voltage variant (`0x1E10`). For 4 bar the target is 350–370 at 220 V but **440–460 at 120 V**, and for
-3 bar it is 300–320 vs 340–360. On a 120 V machine the estimate will therefore read **about 25 % high**
-(for example ≈5 bar for a 4 bar pre-infusion). The raw value shown next to it is unaffected. The MCU's
-own debug output calls word 51 `power_p1`, which suggests it is the pump's electrical power from the
-metering IC, not a pressure.
+**Word 51 and 120 V.** v6.10–v6.28 showed a *≈BAR* figure scaled from word 51, and on a 120 V machine
+it read about 25 % high: the controller regulates word 51 to targets that depend on the voltage variant
+(`0x1E10`; for 4 bar 350–370 at 220 V but 440–460 at 120 V). Word 51 is the machine's electrical power
+in 0.1 W (`power_p1` in the MCU's own debug output), not a pressure, so Meraki+ no longer shows a pressure
+figure ([issue #22](https://github.com/thomasgrastein/merakitech-plus/issues/22)). A brew shows weight,
+DROPS and flow, which come from the scale and are the same on both voltages. The power in W is under
+DIAGNOSTICS → POWER · WORD 51.
 
 ## Vendor statements
 
@@ -72,5 +72,3 @@ except for the points listed above. The vendor says the versions differ in the h
    outlet, or the supply is outside 85–135 V. **Unplug it** and contact the vendor.
 4. **Do not try to change `set_voltage`.** It is a factory setting that must match the heater
    hardware. Setting a 220–240 V machine to 120 would only bypass the protection.
-5. Treat the ≈BAR pressure estimate as about 25 % high (see above) until it is calibrated on a 120 V
-   machine. Sharing a DIAGNOSTICS photo plus a pre-infusion graph in an issue would let us fix the anchor.

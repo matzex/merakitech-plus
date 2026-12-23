@@ -1,6 +1,6 @@
 {
   "name": "feature_page_start",
-  "description": "v6.17: brew started from the BREW page — tap the cup icon (the page opens, nothing is sent), HOLD TO START for 0.8 s (the same frames as the icon hold) → the UI returns to HOME (the live view with STOP BREW) and the brew runs to its auto-stop exactly like the 'brew' scenario (its expectations, shifted by the 2.15 s the page detour takes)",
+  "description": "v6.17: brew started from the BREW page — tap the cup icon (the page opens, nothing is sent), a TAP on START (the same frames as the icon hold; v6.17-v6.27 a 0.8 s HOLD TO START — the tap is placed where that hold fired, so the timeline is unchanged) → the UI returns to HOME (the live view with STOP BREW) and the brew runs to its auto-stop exactly like the 'brew' scenario (its expectations, shifted by the 2.15 s the page detour takes)",
   "duration_s": 43,
   "ui_only": true,
   "events": [
@@ -18,11 +18,11 @@
       "label": "brew-page"
     },
     {
-      "t": 3.5,
+      "t": 4.07,
       "target": "ui",
       "cmd": "touch",
       "layout": "start",
-      "ms": 800
+      "ms": 80
     },
     {
       "t": 7,

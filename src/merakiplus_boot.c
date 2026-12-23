@@ -1,4 +1,4 @@
-/* merakiplus_boot.c — the Meraki+ launcher (docs/ota-plan.md §5.4, phase 1b).
+/* merakiplus_boot.c — the Meraki+ launcher (docs/ota-plan.md §5.4).
  *
  * Installed as /new_customer/demo_v9: the file the vendor watchdog (/customer/test.sh new_customer)
  * restarts whenever no "demo_v9" process exists, and the file the gesture switcher starts. It picks a
@@ -17,6 +17,9 @@
  *   3. stock: chdir /customer, slot A's LD_LIBRARY_PATH, execv /customer/demo_v9 (argv0 ./demo_v9).
  *      Slot A is executed, never written; the boot flag /customer/new is never touched. The stock UI
  *      brings Wi-Fi up, so a Meraki+ build that crashes before its own Wi-Fi start cannot soft-brick.
+ *      Meraki+ keeps telnet closed while it runs (docs/remote-access.md); before the stock UI is started
+ *      here, the firmware's "telnetd -l sh" is started again when no telnetd runs — so the recovery path
+ *      (telnet via the stock UI's Wi-Fi) is there exactly as without Meraki+.
  * An explicit start (MERAKIPLUS_LAUNCH=gesture|reload|install) resets this boot's fallback level.
  * The UI gets MERAKIPLUS_REL (its directory), MERAKIPLUS_RELNAME, MERAKIPLUS_TRIAL=1 on trial, MERAKIPLUS_FALLBACK=1 when an
  * older level runs this boot, and MERAKIPLUS_NOTE=<release> when a release failed right before this start (one-time notice).
@@ -46,11 +49,13 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <dirent.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 
-#define LAUNCHER_VERSION "1"
+#define LAUNCHER_VERSION "2"                      /* 2: telnet back before a stock fallback (docs/remote-access.md) */
 /* "@(#)merakiplus " = the marker every Meraki+ binary carries (installer, UI BOOT row, older UIs);
  * "@(#)merakiplus-launcher " tells the installer this is the launcher, not a UI. */
 static const char MARK[] = "@(#)merakiplus launcher\n@(#)merakiplus-launcher " LAUNCHER_VERSION;
@@ -336,10 +341,45 @@ static void exec_rel(const char *n, int trial, int fallback)
     char *const av[] = {"./demo_v9", NULL};
     execv(e, av);                                         /* returns only on failure */
 }
+/* remote access (docs/remote-access.md): is a telnetd running? (argv0 "telnetd", or "busybox telnetd") */
+static int telnetd_running(void)
+{
+    char d[520]; P(d, sizeof d, "/proc"); DIR *dp = opendir(d); if (!dp) return 1;   /* cannot tell: start nothing */
+    struct dirent *de; int found = 0;
+    while (!found && (de = readdir(dp))) {
+        if (de->d_name[0] < '1' || de->d_name[0] > '9') continue;
+        char p[600], b[200]; snprintf(p, sizeof p, "%s/%.20s/cmdline", d, de->d_name);
+        int n = slurp(p, b, sizeof b); if (n <= 0) continue;
+        const char *a = strrchr(b, '/'); a = a ? a + 1 : b; size_t l = strlen(b);
+        found = !strcmp(a, "telnetd") || (!strcmp(a, "busybox") && (int)l + 1 < n && !strcmp(b + l + 1, "telnetd"));
+    }
+    closedir(dp); return found;
+}
+/* the stock UI is about to start: telnet as the firmware leaves it ("telnetd -l sh", which daemonizes itself). Under a test root
+ * (MERAKIPLUS_BOOT_ROOT) only the decision is logged — nothing is started on the host. */
+static void telnet_restore(void)
+{
+    if (dry || telnetd_running()) return;
+    if (root[0]) { logev("stock: would start telnetd -l sh (none running)%s%s", "", ""); return; }
+    pid_t c = fork();
+    if (c == 0) {
+        setsid(); if (chdir("/") != 0) {}
+        int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+        for (int fd = 3; fd < 1024; fd++) close(fd);
+        signal(SIGPIPE, SIG_DFL); signal(SIGHUP, SIG_DFL);
+        char *const env[] = {"PATH=/bin:/sbin:/usr/bin:/usr/sbin", "HOME=/", NULL};
+        char *const av[] = {"telnetd", "-l", "sh", NULL};
+        execve("/bin/busybox", av, env);
+        _exit(127);
+    }
+    int st = 0; if (c > 0) while (waitpid(c, &st, 0) < 0 && errno == EINTR) {}
+    logev("stock: telnetd -l sh started again (none was running): %s%s", c > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? "ok" : "FAILED", "");
+}
 static void exec_stock(void)
 {
     char d[520], e[520], ld[1024]; P(d, sizeof d, STOCK_DIR); P(e, sizeof e, STOCK_EXE);
     if (dry) { printf("exec %s trial=0\n", STOCK_EXE); exit(0); }
+    telnet_restore();
     clean_env(); ld_for_a(ld, sizeof ld); setenv("LD_LIBRARY_PATH", ld, 1);
     if (chdir(d) != 0) return;
     char *const av[] = {"./demo_v9", NULL};
@@ -359,7 +399,6 @@ static int selftest(const char *dir)
       sha_hex(&s, h); n++; ok += !strcmp(h, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"); }
     n++; ok += name_ok("6.21-42cd7b9d") && !name_ok(".stage-x") && !name_ok("a/b") && !name_ok("..") && !name_ok("");
     n++; ok += vcmp("6.9", "6.21") < 0 && vcmp("6.21-a", "6.20-b") > 0 && vcmp("6.21", "6.21") == 0;
-    /* state round trip through the real atomic writer, inside <dir> */
     snprintf(root, sizeof root, "%s", dir ? dir : "");
     char p[520]; P(p, sizeof p, OURDIR); mkdir(root, 0755);
     char q[520]; snprintf(q, sizeof q, "%s/new_customer", root); mkdir(q, 0755); mkdir(p, 0755); P(p, sizeof p, OTADIR); mkdir(p, 0755);
@@ -442,7 +481,6 @@ int main(int argc, char **argv)
                 v.level++; v.streak = 0; v.nw = 0; continue;
             }
         } else { snprintf(v.rel, sizeof v.rel, "%s", t); v.streak = 0; v.nw = 0; }
-        /* record this start, then exec */
         v.streak++; if (v.nw == WIN_N) { memmove(v.w, v.w + 1, sizeof v.w[0] * (WIN_N - 1)); v.nw--; } v.w[v.nw++] = up;
         v.pid = (long)getpid();
         if (!strcmp(t, "stock")) {

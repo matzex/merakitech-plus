@@ -1,0 +1,367 @@
+{
+  "name": "dial_in_preset",
+  "ui_only": true,
+  "duration_s": 158,
+  "description": "Dial-in is kept per preset: a CoffeeSense tap applies Example Coffee (18.8 g, 93 C, 36 g). Two shots in a row run about 3 s fast: the first changes nothing, the second proposes DOSE +0.2 G on a card titled with the bean. APPLY lays the trim on top of the preset (word 4 = 190; the preset itself still says 18.8 g). The next shot is on target; GOOD locks the bean's target and the button becomes TO PRESET, which writes the dialled dose into the library entry (pw 190) - the trim is zero again and no frame is sent, the controller already has the value. The tag, the grinder and config.json are never written.",
+  "events": [
+    {
+      "t": 0.5,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 12
+      }
+    },
+    {
+      "t": 1,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"ready\",\"chip\":\"0x92\",\"key\":\"stock\"}"
+    },
+    {
+      "t": 1.2,
+      "target": "sim",
+      "event": {
+        "type": "grind_model",
+        "dial": 12,
+        "dose": 192,
+        "s_per_step": 3.0,
+        "s_per_g": 7.0
+      }
+    },
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"3B9C11F0\",\"pid\":\"9c1f02ab\",\"cs\":{\"gs\":12,\"pw\":188,\"bt\":93,\"bw\":36,\"n1\":\"Example Coffee\",\"n2\":\"Example Roaster\",\"o1\":\"Colombia\",\"o2\":\"\",\"o3\":\"\",\"f1\":\"Cocoa\",\"f2\":\"Cherry\",\"f3\":\"\",\"el\":\"1200\",\"pr\":\"3\",\"ct\":\"1\",\"rl\":\"3\",\"bgn\":\"1.1.1\"}}"
+    },
+    {
+      "t": 12,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 48,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "one-more"
+    },
+    {
+      "t": 52,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 95,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "verdict"
+    },
+    {
+      "t": 96,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "dial",
+      "ms": 90
+    },
+    {
+      "t": 97.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-bean"
+    },
+    {
+      "t": 98.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "apply",
+      "ms": 90
+    },
+    {
+      "t": 100.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-applied"
+    },
+    {
+      "t": 101.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "done",
+      "ms": 90
+    },
+    {
+      "t": 104,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 149,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "dial",
+      "ms": 90
+    },
+    {
+      "t": 150.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "good",
+      "ms": 90
+    },
+    {
+      "t": 152,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-to-preset"
+    },
+    {
+      "t": 153,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "to_preset",
+      "ms": 90
+    },
+    {
+      "t": 155.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "in-preset"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "nfc.applied",
+      "t": 5,
+      "window": 1.0,
+      "equals": 1
+    },
+    {
+      "kind": "word",
+      "word": 4,
+      "t": 6,
+      "window": 1.0,
+      "value": 188
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 6,
+      "window": 1.0,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.verdict",
+      "t": 49,
+      "window": 1.0,
+      "equals": "settle"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.changes",
+      "t": 49,
+      "window": 1.0,
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "dial.bean",
+      "t": 49,
+      "window": 1.0,
+      "not_contains": "-"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.verdict",
+      "t": 94,
+      "window": 1.0,
+      "equals": "fast"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.move",
+      "t": 94,
+      "window": 1.0,
+      "equals": "dose"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.applied",
+      "t": 94,
+      "window": 1.0,
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "dial.trim",
+      "t": 94,
+      "window": 1.0,
+      "equals": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "state",
+      "path": "dial.pushes",
+      "t0": 8,
+      "t1": 98,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 97.5,
+      "window": 1.0,
+      "equals": "dial"
+    },
+    {
+      "kind": "state",
+      "path": "dial.trim",
+      "t": 100.5,
+      "window": 1.0,
+      "equals": [
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 4,
+      "words": [
+        190
+      ],
+      "t0": 98.5,
+      "t1": 101.4
+    },
+    {
+      "kind": "word",
+      "word": 4,
+      "t": 101,
+      "window": 1.0,
+      "value": 190
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 100.5,
+      "window": 1.0,
+      "contains": "'pw': 188"
+    },
+    {
+      "kind": "state",
+      "path": "dial.last.verdict",
+      "t": 148,
+      "window": 1.0,
+      "equals": "on"
+    },
+    {
+      "kind": "state",
+      "path": "result.dose",
+      "t": 148,
+      "window": 1.0,
+      "equals": 190
+    },
+    {
+      "kind": "state",
+      "path": "dial.lock",
+      "t": 152,
+      "window": 1.0,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "dial.trim",
+      "t": 152,
+      "window": 1.0,
+      "equals": [
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 152,
+      "window": 1.0,
+      "contains": "'pw': 188"
+    },
+    {
+      "kind": "state",
+      "path": "dial.trim",
+      "t": 155.5,
+      "window": 1.0,
+      "equals": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 155.5,
+      "window": 1.0,
+      "contains": "'pw': 190"
+    },
+    {
+      "kind": "state",
+      "path": "nfc.layer.d",
+      "t": 155.5,
+      "window": 1.0,
+      "equals": 190
+    },
+    {
+      "kind": "word",
+      "word": 4,
+      "t": 156,
+      "window": 1.0,
+      "value": 190
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 105.5,
+      "t1": 158,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_write_word",
+      "word": 37,
+      "t0": 0,
+      "t1": 108
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t0": 1,
+      "t1": 108,
+      "mode": "all",
+      "equals": 0
+    }
+  ]
+}

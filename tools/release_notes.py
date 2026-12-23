@@ -35,17 +35,17 @@ def changelog_sections(version):
     return "\n".join(out)
 
 
-# "On the machine" (OTA phase 3): every release carries an ULTRASHORT summary that the display shows in SYSTEM › UPDATES
+# "On the machine": every release carries an ULTRASHORT summary that the display shows in SYSTEM › UPDATES
 # before INSTALL. It is a subsection of the release's CHANGELOG section (so it is in the GitHub release notes too):
 #
 #     ### On the machine
 #     - Updates from GitHub, on the screen
 #     - Grind size ruler on the GRIND page
 #
-# 1..4 bullets, each plain ASCII, at most 36 characters (the display's notes field), no markdown, no links.
+# 1..12 bullets, each plain ASCII, at most 36 characters (the display's notes field), no markdown, no links.
 # Published as the release asset notes.txt, which the signed manifest covers like every other asset.
 DEVICE_HEAD = "### On the machine"
-DEVICE_MAX_LINES, DEVICE_MAX_CHARS = 4, 36
+DEVICE_MAX_LINES, DEVICE_MAX_CHARS = 12, 36
 
 
 class NotesError(ValueError):
@@ -54,14 +54,14 @@ class NotesError(ValueError):
 
 def device_lines(body):
     """The 'On the machine' bullets of a CHANGELOG section (or an Unreleased block): exactly one subsection with
-    1..4 bullets. Raises NotesError."""
+    1..DEVICE_MAX_LINES bullets. Raises NotesError."""
     lines, inside, found = [], False, False
     for ln in body.splitlines():
         if ln.startswith("### ") or ln.startswith("## "):
             inside = ln.strip() == DEVICE_HEAD
             if inside and found:
                 # e.g. two feature PRs' Unreleased blocks moved into one release section: taking only the first would
-                # silently drop the other's lines from notes.txt (PR #14 re-review N3)
+                # silently drop the other's lines from notes.txt (PR #14)
                 raise NotesError(f"more than one '{DEVICE_HEAD}' subsection: a release has exactly one "
                                  f"(merge them into 1..{DEVICE_MAX_LINES} shared bullets)")
             found = found or inside

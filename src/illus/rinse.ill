@@ -1,0 +1,85 @@
+# RINSE THE BLIND BASKET (after the cycle; the manual's cleaning step 3) - the bottom of the dark brew column with its
+#   polished steel collar (parts/head.ill, sections [D]+[C]) and the portafilter with the blind basket fitted
+#   (parts/portafilter_blind.ill) held just under the group, NOT locked in, tipped a little to the left. Water drops fall
+#   from the group (they appear from behind the collar's bottom edge) into the blind basket, which is brim-full (no holes)
+#   and spills over its low left lip, running down the cup's left side and dripping off its bottom corner.
+#   Built by _work_wash/build_rinse.py: both parts at --scale 1; head --dx -16
+#   --dy -129.6; portafilter --dx 12 --dy 37.4 (its rim top centre 32 units below the collar's bottom centre).
+# group 2 = the held portafilter + the water in it: a CONSTANT pose 2:rot=-10 (hold it for the whole animation; pivot = rim top centre).
+# group 1 = the falling drops (round, r 2.4), a SEAMLESS LOOP: drops 9 apart; animate 1:dy=0 -> 1:dy=9 and repeat (identical ends: the
+#   top drop hides behind the collar, the bottom one behind the water's near half). dx 0, rot 0, alpha 1 throughout.
+# keyframes: '2:rot=-10' (= loop start/end), '1:dy=3 2:rot=-10', '1:dy=6 2:rot=-10', '1:dy=9 2:rot=-10'.
+# The group-2 pose is REQUIRED (also for a still): without it the handle runs out of the box and the drips hang loose.
+#   rinse.png / rinse_x2.png are rendered with --frame '2:rot=-10'.
+box 200 130
+# ==== group 2 (constant pose 2:rot=-10): the held portafilter with the blind basket
+g 2 84 77.4
+# ==== [P-BACK] behind anything dropped into the cup: the far lug, the spout, the removable bottom, the inside
+f surf2 255 M103.68,70.67 L109.36,69.49 L117.56,74.6 L117.56,78.04 L111.88,79.22 L103.68,74.11 Z
+s ink 2 255 M103.68,70.67 L109.36,69.49 L117.56,74.6 L117.56,78.04 L111.88,79.22 L103.68,74.11 Z
+f surf2 255 M79.03,101.37 L79.03,109.02 L88.97,106.96 L88.97,99.31 Z M98.12,106.76 L98.12,118.61 L94.57,119.35 L94.57,114.38 L77.53,117.92 L77.53,122.89 L73.98,123.63 L73.98,111.77 Z
+f surf 255 M73.98,111.77 L73.98,123.63 L69.88,121.07 L69.88,109.22 Z M94.57,114.38 L94.57,119.35 L90.47,116.79 L90.47,111.82 Z
+s ink 2 255 M98.12,106.76 L98.12,118.61 L94.57,119.35 L94.57,114.38 L77.53,117.92 L77.53,122.89 L73.98,123.63 L73.98,111.77 Z M73.98,111.77 L73.98,123.63 L69.88,121.07 L69.88,109.22 Z
+s ink2 1.2 255 M94.57,114.38 L94.57,119.35 L90.47,116.79 L90.47,111.82
+f surf2 255 M57.77,95.75 L57.77,100.34 e84,100.34,26.23,9.44,180,0 L110.23,95.75 Z
+s ink 2 255 M57.77,95.75 L57.77,100.34 e84,100.34,26.23,9.44,180,0 L110.23,95.75
+f surf2 255 E84,77.4,28.69,10.33,180,360 e84,77.4,24.18,8.7,360,180 Z
+f shade 255 E84,77.4,24.18,8.7,0,360
+s ink 2 255 E84,77.4,28.69,10.33,180,360
+s ink2 1.3 255 E84,77.4,24.18,8.7,180,360
+# ==== [B-BODY] the blind basket's outer wall (drawn BETWEEN the portafilter's [P-BACK] and [P-FRONT])
+f surf2 255 M60.64,76.79 L62.28,87.34 e84,87.34,21.72,7.82,180,0 L107.36,76.79 Z
+s ink 2 255 M60.64,76.79 L62.28,87.34 e84,87.34,21.72,7.82,180,0 L107.36,76.79
+s ink2 1.3 255 E84,80.46,22.86,8.23,0,180
+# ==== [P-FRONT] in front of anything dropped into the cup: the straight front wall, the rim's near half, near lug, handle
+f surf2 255 M55.31,77.4 L55.31,95.75 e84,95.75,28.69,10.33,180,0 L112.69,77.4 e84,77.4,28.69,10.33,0,180 Z
+f surf2 255 E84,77.4,28.69,10.33,0,180 e84,77.4,24.18,8.7,180,0 Z
+s ink 2 255 M55.31,77.4 L55.31,95.75 e84,95.75,28.69,10.33,180,0 L112.69,77.4 E84,77.4,28.69,10.33,0,180
+s ink2 1.3 255 E84,77.4,24.18,8.7,0,180 M66.21,88.5 L66.21,100.86 M89.16,90.56 L89.16,102.91
+s bg 5 255 M50.44,81.73 L56.12,80.55 L64.32,85.66 L64.32,89.1 L58.64,90.28 L50.44,85.17 Z
+f surf2 255 M50.44,81.73 L56.12,80.55 L64.32,85.66 L64.32,89.1 L58.64,90.28 L50.44,85.17 Z
+s ink 2 255 M50.44,81.73 L56.12,80.55 L64.32,85.66 L64.32,89.1 L58.64,90.28 L50.44,85.17 Z
+s bg 6 255 M94.67,99.23 C92.51,97.86 92.12,94.57 93.81,91.89 C95.5,89.21 98.63,88.15 100.79,89.52 L114.52,98.08 C116.68,99.45 117.06,102.73 115.37,105.42 C113.69,108.1 110.56,109.16 108.4,107.79 Z M105.32,109.73 C102.03,107.54 101.46,102.49 104.03,98.33 C106.61,94.18 111.39,92.44 114.82,94.41 L162.28,122.07 C162.33,122.1 162.39,122.13 162.44,122.17 L162.5,122.21 L162.6,122.26 L162.63,122.28 L162.75,122.36 C167.63,125.53 169.07,132.02 165.99,136.95 C162.91,141.88 156.44,143.43 151.46,140.43 L151.4,140.39 L151.3,140.34 L151.27,140.31 L151.15,140.24 C151.1,140.2 151.04,140.17 150.99,140.13 Z
+f surf2 255 M94.67,99.23 C92.51,97.86 92.12,94.57 93.81,91.89 C95.5,89.21 98.63,88.15 100.79,89.52 L114.52,98.08 C116.68,99.45 117.06,102.73 115.37,105.42 C113.69,108.1 110.56,109.16 108.4,107.79 Z
+s ink 2 255 M94.67,99.23 C92.51,97.86 92.12,94.57 93.81,91.89 C95.5,89.21 98.63,88.15 100.79,89.52 L114.52,98.08 C116.68,99.45 117.06,102.73 115.37,105.42 C113.69,108.1 110.56,109.16 108.4,107.79 Z
+f surf 255 M105.32,109.73 C102.03,107.54 101.46,102.49 104.03,98.33 C106.61,94.18 111.39,92.44 114.82,94.41 L162.28,122.07 C162.33,122.1 162.39,122.13 162.44,122.17 L162.5,122.21 L162.6,122.26 L162.63,122.28 L162.75,122.36 C167.63,125.53 169.07,132.02 165.99,136.95 C162.91,141.88 156.44,143.43 151.46,140.43 L151.4,140.39 L151.3,140.34 L151.27,140.31 L151.15,140.24 C151.1,140.2 151.04,140.17 150.99,140.13 Z
+s ink 2 255 M105.32,109.73 C102.03,107.54 101.46,102.49 104.03,98.33 C106.61,94.18 111.39,92.44 114.82,94.41 L162.28,122.07 C162.33,122.1 162.39,122.13 162.44,122.17 L162.5,122.21 L162.6,122.26 L162.63,122.28 L162.75,122.36 C167.63,125.53 169.07,132.02 165.99,136.95 C162.91,141.88 156.44,143.43 151.46,140.43 L151.4,140.39 L151.3,140.34 L151.27,140.31 L151.15,140.24 C151.1,140.2 151.04,140.17 150.99,140.13 Z
+s ink2 1.3 170 M112.69,99.07 L154.49,125.14
+# ==== [B-TOP] the blind basket's lip + inside: dark inner wall and the SOLID, LIT floor (no holes) - drawn LAST
+f surf2 255 E84,76.79,25.82,9.3,0,360 E84,76.79,23.36,8.41,360,0
+f shade 255 E84,76.79,23.36,8.41,0,360
+f surf2 255 E84,86.58,21.15,7.61,-146.14,-33.86 e84,76.79,23.36,8.41,41.26,138.74 Z
+s ink2 1.3 255 E84,86.58,21.15,7.61,-146.14,-33.86
+s ink 2 255 E84,76.79,25.82,9.3,0,360
+s ink2 1.3 255 E84,76.79,23.36,8.41,0,360
+# ==== group 2: the water in the brim-full blind basket (the lit floor shows through it)
+f water 120 E84,76.79,22.66,7.71,0,360
+g 0 0 0
+# ==== group 1 = the falling drops (loop 1:dy 0 -> 9)
+g 1 84 76.79
+f water 255 E76,72.75,2.4,2.4,0,360 E76,63.75,2.4,2.4,0,360 E76,54.75,2.4,2.4,0,360 E84,71.65,2.4,2.4,0,360 E84,62.65,2.4,2.4,0,360 E84,53.65,2.4,2.4,0,360 E92,70,2.4,2.4,0,360 E92,61,2.4,2.4,0,360 E92,52,2.4,2.4,0,360
+g 0 0 0
+# ==== group 2: the water's near half, in front of a drop that has reached the surface (the inside repainted under it),
+#   the ripples, and the overflow: over the low left lip and down the cup's left side to its bottom corner
+g 2 84 77.4
+f shade 255 E84,76.79,22.66,7.71,0,180 Z
+f surf2 255 E84,86.58,21.15,7.61,-146.14,-33.86 e84,76.79,23.36,8.41,41.26,138.74 Z
+s ink2 1.3 255 E84,86.58,21.15,7.61,-146.14,-33.86
+s ink2 1.3 255 E84,76.79,23.36,8.41,0,180
+f water 120 E84,76.79,22.66,7.71,0,180 Z
+s water 1.3 210 E84,76.79,7,2.5,0,360 E84,76.79,14,5,200,340
+f water 255 E84,77.4,30,11.6,205,172 L53.9,81.4 L54.1,94.8 e55.6,95.3,1.7,1.7,180,0 L56.9,81.4 e84,76.79,23.36,8.41,160,205 Z
+g 0 0 0
+# ==== the overflow dripping off the bottom (falls straight down)
+f water 255 E59.43,108.63,2.4,2.4,0,360 E59.43,116.13,2.4,2.4,0,360
+# ==== [D] the polished steel collar (the group) under the column + the lowest part of the column
+f surf2 255 M45.5,29.54 L45.5,45.4 e84,45.4,38.5,13.86,180,0 L122.5,29.54 Z
+s ink 2 255 M45.5,33.54 L45.5,45.4 e84,45.4,38.5,13.86,180,0 L122.5,33.54
+s ink2 1.3 255 M66.67,48.92 L66.67,55.28 M96.32,49.48 L96.32,56.03 M101.71,48.87 L101.71,55.21
+f surf 255 M34,25 L34,29.54 e84,29.54,50,18,180,0 L134,25 Z
+s ink 2 255 M34,25 L34,29.54 e84,29.54,50,18,180,0 L134,25
+f ink 200 E109,31.13,1.5,1.5,0,360 E109,34.87,1.5,1.5,0,360 E109,41.4,1.5,1.5,0,360
+# ==== [C] column strip + the upper three LED dots
+f surf 255 M34,7.2 L34,26.5 L134,26.5 L134,7.2 Z
+s ink 2 255 M34,7.2 L34,26.5 M134,7.2 L134,26.5
+f ink 200 E109,12.47,1.5,1.5,0,360 E109,17.14,1.5,1.5,0,360 E109,21.8,1.5,1.5,0,360

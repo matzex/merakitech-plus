@@ -1,0 +1,120 @@
+{
+  "name": "autooff_timeout",
+  "description": "Auto off after lost commands: give up after five seconds and stay on HOME",
+  "duration_s": 16,
+  "events": [
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "idle",
+      "age_s": 1797
+    },
+    {
+      "t": 5.7,
+      "target": "sim",
+      "event": {
+        "type": "link",
+        "state": "silent"
+      }
+    },
+    {
+      "t": 12.5,
+      "target": "sim",
+      "event": {
+        "type": "link",
+        "state": "up"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "power.state",
+      "t0": 7,
+      "t1": 8,
+      "mode": "all",
+      "equals": "turning_off"
+    },
+    {
+      "kind": "cmd6",
+      "field": "retx",
+      "op": ">=",
+      "value": 2
+    },
+    {
+      "kind": "state",
+      "path": "power.state",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": "on"
+    },
+    {
+      "kind": "state",
+      "path": "power.fails",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "power.offs",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "power.backlight_off",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "sched.auto_offs",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "audio.n_start_jingle",
+      "t0": 13.5,
+      "t1": 15.5,
+      "mode": "all",
+      "equals": 0
+    },
+    {
+      "kind": "cmd6",
+      "field": "fail",
+      "op": "==",
+      "value": 1
+    },
+    {
+      "kind": "page",
+      "t": 12,
+      "window": 0.4,
+      "value": "home"
+    },
+    {
+      "kind": "link_up_at",
+      "t": 14
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "except_subs": [],
+      "t0": 12.5,
+      "t1": 15.5
+    }
+  ],
+  "ui_only": true,
+  "universal": {
+    "no_cmd6_fail": false
+  }
+}

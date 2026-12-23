@@ -68,10 +68,17 @@
     },
     {
       "kind": "state",
-      "path": "shown.unit",
+      "path": "result.shown",
       "t": 49,
       "window": 1.0,
-      "not_contains": "G"
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "shown.chip",
+      "t": 49,
+      "window": 1.0,
+      "not_contains": ":"
     },
     {
       "kind": "sim_log",

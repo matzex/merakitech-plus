@@ -1,0 +1,64 @@
+# FIT THE BLIND BASKET - the empty portafilter (parts/portafilter.ill, locked orientation, handle down-right) and the blind
+#   basket (parts/blind_basket.ill, outlines recoloured to acc: the part you fit; its solid lit floor shows) hovering above
+#   the cup, dropping in. Built by _work_wash/build_basket.py: both parts pasted with ill_xform.py --scale 1.15 --dx -9, the
+#   portafilter at --dy 5.7, the basket at --dy -26.5 (= 32.2 units above its seat). Draw order = the parts' documented one:
+#   [P-BACK] -> basket [B-BODY] -> [P-FRONT] -> basket [B-TOP], so the cup's front wall hides the seated basket's wall.
+#   The basket's lit floor gets an extra light wash (f ink 75 over the part's own floor path) so 'blind' reads at 1:1.
+# group 1 = the blind basket, pivot = its lip top centre.
+#   rest = no pose (hovering above the cup);  seated = 1:dy=32.2 (dx 0, rot 0): the basket then sits exactly in the cup.
+# group 2 = the down arrow, same pivot as group 1: give it group 1's dy and fade it out as the basket lands.
+#   rest = no pose;  seated = 2:dy=32.2,a=0.
+# keyframes: rest = '' ; seated = '1:dy=32.2 2:dy=32.2,a=0'. The portafilter sits exactly where detergent.ill has it.
+box 200 130
+# ==== [P-BACK] behind anything dropped into the cup: the far lug, the spout, the removable bottom, the inside
+# the far bayonet lug (machine's right = back-right in this view), mostly hidden by the rim
+f surf2 255 M96.43,43.96 L102.96,42.6 L112.39,48.48 L112.39,52.44 L105.86,53.79 L96.43,47.92 Z
+s ink 2 255 M96.43,43.96 L102.96,42.6 L112.39,48.48 L112.39,52.44 L105.86,53.79 L96.43,47.92 Z
+# the removable bottom's ONE wide bridge spout (an n-shape across the cup, under its centre) on a short stem
+f surf2 255 M68.08,79.27 L68.08,88.06 L79.52,85.69 L79.52,76.9 Z M90.04,85.46 L90.04,99.09 L85.96,99.94 L85.96,94.23 L66.36,98.3 L66.36,104.01 L62.28,104.86 L62.28,91.23 Z
+f surf 255 M62.28,91.23 L62.28,104.86 L57.56,101.92 L57.56,88.29 Z M85.96,94.23 L85.96,99.94 L81.24,97 L81.24,91.28 Z
+s ink 2 255 M90.04,85.46 L90.04,99.09 L85.96,99.94 L85.96,94.23 L66.36,98.3 L66.36,104.01 L62.28,104.86 L62.28,91.23 Z M62.28,91.23 L62.28,104.86 L57.56,101.92 L57.56,88.29 Z
+s ink2 1.2 255 M85.96,94.23 L85.96,99.94 L81.24,97 L81.24,91.28
+# the removable bottom (a narrower ring under the cup's straight wall)
+f surf2 255 M43.64,72.8 L43.64,78.08 e73.8,78.08,30.16,10.86,180,0 L103.96,72.8 Z
+s ink 2 255 M43.64,72.8 L43.64,78.08 e73.8,78.08,30.16,10.86,180,0 L103.96,72.8
+# the rim's far half + the dark inside of the empty cup
+f surf2 255 E73.8,51.7,32.99,11.88,180,360 e73.8,51.7,27.81,10,360,180 Z
+f shade 255 E73.8,51.7,27.81,10,0,360
+s ink 2 255 E73.8,51.7,32.99,11.88,180,360
+s ink2 1.3 255 E73.8,51.7,27.81,10,180,360
+g 1 73.8 18.8
+# ==== [B-BODY] the blind basket's outer wall (drawn BETWEEN the portafilter's [P-BACK] and [P-FRONT])
+f surf2 255 M46.94,18.8 L48.82,30.93 e73.8,30.93,24.98,8.99,180,0 L100.66,18.8 Z
+s acc 2.4 255 M46.94,18.8 L48.82,30.93 e73.8,30.93,24.98,8.99,180,0 L100.66,18.8
+s ink2 1.3 255 E73.8,23.02,26.29,9.46,0,180
+g 0 0 0
+# ==== [P-FRONT] in front of anything dropped into the cup: the straight front wall, the rim's near half, near lug, handle
+f surf2 255 M40.81,51.7 L40.81,72.8 e73.8,72.8,32.99,11.88,180,0 L106.79,51.7 e73.8,51.7,32.99,11.88,0,180 Z
+f surf2 255 E73.8,51.7,32.99,11.88,0,180 e73.8,51.7,27.81,10,180,0 Z
+s ink 2 255 M40.81,51.7 L40.81,72.8 e73.8,72.8,32.99,11.88,180,0 L106.79,51.7 E73.8,51.7,32.99,11.88,0,180
+s ink2 1.3 255 E73.8,51.7,27.81,10,0,180 M53.34,64.47 L53.34,78.68 M79.73,66.83 L79.73,81.04
+# the near bayonet lug (machine's left = front-left in this view)
+s bg 5 255 M35.21,56.68 L41.74,55.32 L51.17,61.2 L51.17,65.16 L44.64,66.51 L35.21,60.64 Z
+f surf2 255 M35.21,56.68 L41.74,55.32 L51.17,61.2 L51.17,65.16 L44.64,66.51 L35.21,60.64 Z
+s ink 2 255 M35.21,56.68 L41.74,55.32 L51.17,61.2 L51.17,65.16 L44.64,66.51 L35.21,60.64 Z
+# the handle: a short steel neck + a long dark grip, pointing straight forward (down-right in this view)
+s bg 6 255 M86.07,76.8 C83.59,75.23 83.14,71.45 85.08,68.36 C87.02,65.28 90.62,64.06 93.11,65.64 L108.9,75.48 C111.38,77.06 111.82,80.83 109.88,83.92 C107.94,87 104.34,88.22 101.86,86.65 Z M98.32,88.88 C94.53,86.36 93.88,80.55 96.83,75.77 C99.8,71 105.3,69 109.24,71.26 L163.82,103.07 C163.88,103.11 163.95,103.14 164.01,103.19 L164.07,103.23 L164.19,103.29 L164.22,103.31 L164.36,103.4 C169.97,107.05 171.63,114.51 168.09,120.18 C164.55,125.85 157.11,127.63 151.38,124.18 L151.31,124.14 L151.19,124.08 L151.16,124.05 L151.02,123.97 C150.96,123.92 150.9,123.89 150.84,123.84 Z
+f surf2 255 M86.07,76.8 C83.59,75.23 83.14,71.45 85.08,68.36 C87.02,65.28 90.62,64.06 93.11,65.64 L108.9,75.48 C111.38,77.06 111.82,80.83 109.88,83.92 C107.94,87 104.34,88.22 101.86,86.65 Z
+s ink 2 255 M86.07,76.8 C83.59,75.23 83.14,71.45 85.08,68.36 C87.02,65.28 90.62,64.06 93.11,65.64 L108.9,75.48 C111.38,77.06 111.82,80.83 109.88,83.92 C107.94,87 104.34,88.22 101.86,86.65 Z
+f surf 255 M98.32,88.88 C94.53,86.36 93.88,80.55 96.83,75.77 C99.8,71 105.3,69 109.24,71.26 L163.82,103.07 C163.88,103.11 163.95,103.14 164.01,103.19 L164.07,103.23 L164.19,103.29 L164.22,103.31 L164.36,103.4 C169.97,107.05 171.63,114.51 168.09,120.18 C164.55,125.85 157.11,127.63 151.38,124.18 L151.31,124.14 L151.19,124.08 L151.16,124.05 L151.02,123.97 C150.96,123.92 150.9,123.89 150.84,123.84 Z
+s ink 2 255 M98.32,88.88 C94.53,86.36 93.88,80.55 96.83,75.77 C99.8,71 105.3,69 109.24,71.26 L163.82,103.07 C163.88,103.11 163.95,103.14 164.01,103.19 L164.07,103.23 L164.19,103.29 L164.22,103.31 L164.36,103.4 C169.97,107.05 171.63,114.51 168.09,120.18 C164.55,125.85 157.11,127.63 151.38,124.18 L151.31,124.14 L151.19,124.08 L151.16,124.05 L151.02,123.97 C150.96,123.92 150.9,123.89 150.84,123.84 Z
+s ink2 1.3 170 M106.79,76.62 L154.86,106.6
+# ==== the blind basket's lip + lit solid floor (group 1)
+g 1 73.8 18.8
+f surf2 255 E73.8,18.8,29.69,10.7,0,360 E73.8,18.8,26.86,9.67,360,0
+f shade 255 E73.8,18.8,26.86,9.67,0,360
+f surf2 255 E73.8,30.06,24.32,8.75,-146.14,-33.86 e73.8,18.8,26.86,9.67,41.26,138.74 Z
+f ink 75 E73.8,30.06,24.32,8.75,-146.14,-33.86 e73.8,18.8,26.86,9.67,41.26,138.74 Z
+s ink2 1.3 255 E73.8,30.06,24.32,8.75,-146.14,-33.86
+s acc 2.4 255 E73.8,18.8,29.69,10.7,0,360
+s ink2 1.3 255 E73.8,18.8,26.86,9.67,0,360
+# ==== the down arrow (group 2, same pivot as group 1)
+g 2 73.8 18.8
+s acc 2.2 255 M28.21,9.15 L28.21,27.55 M25.41,20.05 L28.21,27.55 L31.01,20.05
+g 0 0 0

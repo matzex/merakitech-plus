@@ -3,7 +3,9 @@ name: CI
 # Merge policy (CONTRIBUTING.md#how-changes-reach-main): branch protection on main requires ONE status
 # check, `merge-gate`. It always runs and aggregates the others:
 #   * quick     — hygiene, builds, bin/ drift, UI self-test, SIM self-test, quick E2E, switcher, launcher,
-#                 signed manifests, installer. Every PR and push.
+#                 signed manifests, installer. Every PR and push. The bin/ drift check is STRICT only for a change
+#                 that touches bin/ or bumps VERSION (the release PR rebuilds bin/); otherwise it is a report —
+#                 between releases bin/ holds the last release's builds (docs/release-process.md §2).
 #   * full-e2e  — all scenarios in English. Only when code changed (see `changes`), weekly, or on request
 #                 (workflow_dispatch full_e2e=true). Danish: quick's UI self-test checks the string table;
 #                 the Danish E2E pass is not run in CI (locally: --ui-lang da).
@@ -44,6 +46,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.f.outputs.code }}
+      bins: ${{ steps.f.outputs.bins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,23 +64,35 @@ jobs:
           # change to these gates is exercised by the gate it changes.
           CODE_RE='^(src/|sim/|boot/|build\.sh$|\.github/workflows/ci\.yml$)'
           code=false
+          base=""
           case "$EVENT" in
             schedule) code=true ;;
             workflow_dispatch) if [ "$FULL_INPUT" = "true" ]; then code=true; fi ;;
             pull_request)
               # actions/checkout checks out the PR merge commit: parent 1 = base tip, so this is the PR's diff
-              git diff --name-only HEAD^1 HEAD > changed.txt ;;
+              base=HEAD^1; git diff --name-only HEAD^1 HEAD > changed.txt ;;
             push)
               if [ -n "${BEFORE//0/}" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-                git diff --name-only "$BEFORE" HEAD > changed.txt
+                base="$BEFORE"; git diff --name-only "$BEFORE" HEAD > changed.txt
               else
                 code=true   # new branch / unknown base: be safe
               fi ;;
           esac
+          # bin/ drift: STRICT when this change touches bin/ or bumps VERSION (a release PR must ship rebuilt binaries:
+          # release.yml publishes the committed bin/); otherwise a report — feature and fix PRs do not rebuild bin/.
+          bins=report
           if [ -f changed.txt ]; then
             echo "changed files:"; sed 's/^/  /' changed.txt
             if grep -Eq "$CODE_RE" changed.txt; then code=true; fi
+            # a binary or its checksum list changed (bin/README.md is documentation: editing it alone is not a rebuild)
+            if grep '^bin/' changed.txt | grep -qvx 'bin/README.md'; then bins=strict; fi
+            if grep -qx 'tools/merakiplus.py' changed.txt &&
+               [ "$(git show "$base:tools/merakiplus.py" | grep -m1 '^VERSION *=')" != "$(grep -m1 '^VERSION *=' tools/merakiplus.py)" ]; then
+              bins=strict
+            fi
           fi
+          echo "bins=$bins" >> "$GITHUB_OUTPUT"
+          echo "bin/ drift check: **$bins**" >> "$GITHUB_STEP_SUMMARY"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Full E2E required: **$code** ($EVENT)" >> "$GITHUB_STEP_SUMMARY"
           echo "full E2E required: $code"
@@ -90,6 +105,7 @@ jobs:
 
   quick:
     name: build + quick tests
+    needs: changes            # its `bins` output decides strict vs. report for the bin/ drift check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -113,8 +129,11 @@ jobs:
         run: ./build.sh
       - name: Cross-build Linux SIM (x86_64 musl, static, stripped)
         run: zig cc -target x86_64-linux-musl -DMERAKIPLUS_SIM -O2 -static -s src/merakiplus.c -lm -o build/merakiplus_sim-linux-x86_64
-      - name: bin/ drift check (committed binaries == fresh builds)
-        run: python3 tests/check_bins.py
+      - name: bin/ drift check (strict for bin/ changes and release PRs, else a report)
+        env:
+          BINS: ${{ needs.changes.outputs.bins }}
+        run: |
+          if [ "$BINS" = "strict" ]; then python3 tests/check_bins.py; else python3 tests/check_bins.py --report; fi
       - name: UI self-test (preview build, 440+ checks)
         run: |
           zig cc -DMERAKIPLUS_PREVIEW -O2 -o build/merakiplus_preview src/merakiplus.c -lm

@@ -1,6 +1,6 @@
 {
   "name": "coffeesense_bean_grind",
-  "description": "CoffeeSense NFC, the grinder and the roast date on the bean card, full chain with the REAL helper (fake-reader TEST build): the dial at 17 is outside the tag's range (12, no roast date -> 10-14), so the card says 3 FINER and stays open; turning the dial to 12 is followed live; the roast date button opens the wheels on today; a tap one row up on the month wheel = 2 November; SAVE TO TAG writes the date to the resting tag (block 1 of the chip model) and to the machine's own file; DONE -> HOME with the bean's pill; the tag lifted and tapped again brings its own roast date; the pill's x leaves the bean (the values go back). Only single-word frames for words 4 and 11, no config write.",
+  "description": "CoffeeSense NFC, the grinder and the roast date on the bean card, full chain with the REAL helper (fake-reader TEST build): the dial at 17 is outside the tag's range (12, no roast date -> 10-14), so the card says 3 FINER and stays open; turning the dial to 12 is followed live; the roast date button opens the wheels on today; a tap one row up on the month wheel = 2 November; SAVE TO TAG opens the shared write view (WRITE ROAST DATE), which writes the date to the resting tag (block 1 of the chip model) and the machine's own file and says DONE; DONE -> the bean card, DONE -> HOME with the bean's pill; the tag lifted and tapped again brings its own roast date; the pill's x leaves the bean (the values go back). Only single-word frames for words 4 and 11, no config write.",
   "duration_s": 46,
   "ui_only": true,
   "ui_env": {
@@ -77,10 +77,23 @@
       "t": 13.5,
       "target": "runner",
       "op": "snapshot",
-      "label": "card-date"
+      "label": "write-done"
     },
     {
       "t": 14.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "done",
+      "ms": 90
+    },
+    {
+      "t": 15.2,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "card-date"
+    },
+    {
+      "t": 15.6,
       "target": "ui",
       "cmd": "touch",
       "layout": "done",
@@ -185,6 +198,27 @@
       "path": "shown.x",
       "t": 13.5,
       "window": 0.8,
+      "equals": "write"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.state",
+      "t": 13.5,
+      "window": 0.8,
+      "equals": "done"
+    },
+    {
+      "kind": "state",
+      "path": "shown.write.roast",
+      "t": 13.5,
+      "window": 0.8,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 15.2,
+      "window": 0.4,
       "equals": "tag"
     },
     {
@@ -196,7 +230,7 @@
     },
     {
       "kind": "page",
-      "t": 15.6,
+      "t": 16.8,
       "window": 0.8,
       "value": "home"
     },

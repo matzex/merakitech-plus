@@ -1,0 +1,165 @@
+{
+  "name": "screensaver",
+  "description": "issue #53 the screensaver (stock: ~600 s idle): idle for 10 min (ctrl idle age_s) -> the saver shows, the backlight drops to 2 and its dream bubble says ⏻ 20 MIN (auto off's default 30 min); the first tap on HOME's GRIND icon only wakes it (stays on HOME, brightness back), the next tap opens GRIND; a short press of the power button also wakes it and the machine stays on; no frame from the saver itself",
+  "duration_s": 28,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "idle",
+      "age_s": 595
+    },
+    {
+      "t": 9,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "saver"
+    },
+    {
+      "t": 12,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "grind",
+      "ms": 90
+    },
+    {
+      "t": 14,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "grind",
+      "ms": 90
+    },
+    {
+      "t": 17,
+      "target": "ui",
+      "cmd": "page",
+      "name": "home"
+    },
+    {
+      "t": 18,
+      "target": "ui",
+      "cmd": "idle",
+      "age_s": 600
+    },
+    {
+      "t": 21,
+      "target": "ui",
+      "cmd": "key",
+      "value": 1
+    },
+    {
+      "t": 21.3,
+      "target": "ui",
+      "cmd": "key",
+      "value": 0
+    }
+  ],
+  "expect": [
+    {
+      "kind": "phase",
+      "t": 1.5,
+      "window": 1,
+      "value": "READY"
+    },
+    {
+      "kind": "state",
+      "path": "saver.mins",
+      "t0": 1.0,
+      "t1": 2.5,
+      "mode": "all",
+      "equals": 10
+    },
+    {
+      "kind": "state",
+      "path": "saver.on",
+      "t0": 3.5,
+      "t1": 7.4,
+      "mode": "all",
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "saver.on",
+      "t0": 8.6,
+      "t1": 11.8,
+      "mode": "all",
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "backlight_preview",
+      "t0": 8.6,
+      "t1": 11.8,
+      "mode": "all",
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "saver.ao_left",
+      "t0": 8.6,
+      "t1": 11.8,
+      "mode": "all",
+      "equals": 20
+    },
+    {
+      "kind": "state",
+      "path": "saver.on",
+      "t0": 12.4,
+      "t1": 13.8,
+      "mode": "all",
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "backlight_preview",
+      "t0": 12.4,
+      "t1": 13.8,
+      "mode": "all",
+      "min": 3
+    },
+    {
+      "kind": "page",
+      "t": 13.4,
+      "window": 0.4,
+      "value": "home"
+    },
+    {
+      "kind": "state",
+      "path": "tab",
+      "t0": 15.0,
+      "t1": 16.5,
+      "mode": "all",
+      "equals": "grind"
+    },
+    {
+      "kind": "state",
+      "path": "saver.on",
+      "t0": 18.5,
+      "t1": 20.8,
+      "mode": "all",
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "saver.on",
+      "t0": 21.8,
+      "t1": 27,
+      "mode": "all",
+      "equals": false
+    },
+    {
+      "kind": "power",
+      "t": 24,
+      "window": 1,
+      "value": "on"
+    },
+    {
+      "kind": "state",
+      "path": "saver.woken",
+      "t": 26,
+      "window": 1,
+      "equals": 2
+    }
+  ]
+}

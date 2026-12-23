@@ -1,0 +1,278 @@
+{
+  "name": "presets_collect",
+  "description": "PRESETS (docs/presets-spec.md §4.1, §7.2): every decoded tag is kept once in Meraki+'s own library file; the same recipe with another payload CRC stays one entry; a second recipe is a second entry; SYSTEM › PRESETS lists them newest first; a row opens the preset's own page, whose APPLY pushes that recipe like a tap (single-word frames); config.json is never written.",
+  "duration_s": 24,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 0.5,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 12
+      }
+    },
+    {
+      "t": 1,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"ready\",\"chip\":\"0x92\",\"key\":\"stock\"}"
+    },
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"3B9C11F0\",\"pid\":\"11111111\",\"cs\":{\"gs\":12,\"pw\":188,\"bt\":93,\"bw\":36,\"n1\":\"Example Coffee\",\"n2\":\"Example Roaster\",\"o1\":\"Colombia\",\"o2\":\"\",\"o3\":\"\",\"f1\":\"Cocoa\",\"f2\":\"Cherry\",\"f3\":\"\",\"el\":\"1200\",\"pr\":\"3\",\"ct\":\"1\",\"rl\":\"3\",\"bgn\":\"1.1.1\"}}"
+    },
+    {
+      "t": 5,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"3B9C11F0\",\"pid\":\"22222222\",\"cs\":{\"gs\":12,\"pw\":188,\"bt\":93,\"bw\":36,\"n1\":\"Example Coffee\",\"n2\":\"Example Roaster\",\"o1\":\"Colombia\",\"o2\":\"\",\"o3\":\"\",\"f1\":\"Cocoa\",\"f2\":\"Cherry\",\"f3\":\"\",\"el\":\"1200\",\"pr\":\"3\",\"ct\":\"1\",\"rl\":\"3\",\"bgn\":\"1.1.1\"}}"
+    },
+    {
+      "t": 8,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"3B9C11F0\",\"pid\":\"33333333\",\"cs\":{\"gs\":10,\"pw\":175,\"bt\":93,\"bw\":40,\"n1\":\"Kenya Nyeri\",\"n2\":\"Example Roaster\",\"o1\":\"Colombia\",\"o2\":\"\",\"o3\":\"\",\"f1\":\"Cocoa\",\"f2\":\"Cherry\",\"f3\":\"\",\"el\":\"1200\",\"pr\":\"3\",\"ct\":\"1\",\"rl\":\"3\",\"bgn\":\"1.1.1\"}}"
+    },
+    {
+      "t": 11,
+      "target": "ui",
+      "cmd": "page",
+      "name": "presets"
+    },
+    {
+      "t": 12,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "presets-list"
+    },
+    {
+      "t": 13,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "bean_1",
+      "ms": 90
+    },
+    {
+      "t": 14.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "presets-card"
+    },
+    {
+      "t": 15.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "apply",
+      "ms": 90
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 3.5,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "lib.file",
+      "t": 3.5,
+      "window": 0.8,
+      "equals": "file"
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 3.5,
+      "window": 0.8,
+      "contains": "EXAMPLE COFFEE"
+    },
+    {
+      "kind": "state",
+      "path": "lib.on_tags",
+      "t": 3.5,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 4,
+      "words": [
+        188
+      ],
+      "t0": 2,
+      "t1": 3.5
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 11,
+      "words": [
+        880
+      ],
+      "t0": 2,
+      "t1": 3.5
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 7,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "nfc.applied",
+      "t": 7,
+      "window": 0.8,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 10,
+      "window": 0.8,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "nfc.layer.name",
+      "t": 10,
+      "window": 0.8,
+      "equals": "KENYA NYERI"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 4,
+      "words": [
+        175
+      ],
+      "t0": 8,
+      "t1": 9.5
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 23,
+      "words": [
+        400
+      ],
+      "t0": 8,
+      "t1": 9.5
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 12,
+      "window": 0.8,
+      "equals": "presets"
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 12,
+      "window": 0.8,
+      "contains": "'name': 'KENYA NYERI', 'pw': 175, 'bw': 40"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 14.5,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "lib.open.writable",
+      "t": 14.5,
+      "window": 0.8,
+      "equals": true
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 12.5,
+      "t1": 15.3,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 4,
+      "words": [
+        188
+      ],
+      "t0": 15.5,
+      "t1": 17
+    },
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 23,
+      "words": [
+        360
+      ],
+      "t0": 15.5,
+      "t1": 17
+    },
+    {
+      "kind": "state",
+      "path": "nfc.card.mode",
+      "t": 17.5,
+      "window": 0.8,
+      "equals": "applied"
+    },
+    {
+      "kind": "state",
+      "path": "nfc.layer.name",
+      "t": 17.5,
+      "window": 0.8,
+      "equals": "EXAMPLE COFFEE"
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 20,
+      "window": 0.8,
+      "equals": 2
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t": 22,
+      "window": 0.8,
+      "equals": 0
+    },
+    {
+      "kind": "config",
+      "t": 22,
+      "field": "brewTemper",
+      "value": 870
+    },
+    {
+      "kind": "config",
+      "t": 22,
+      "field": "autoGrindWeight",
+      "value": 185
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    }
+  ]
+}

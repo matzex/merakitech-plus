@@ -8,7 +8,8 @@ The server (tests/ota_fixture.py) answers for github.com and the release-asset h
 redirect chain and certificates from a throwaway TEST CA; releases are signed with a throwaway TEST key. Covered:
 check (available / up to date / no signed release / older refused / bad or missing signature / unknown key / launcher
 mismatch / notes), TLS (pinned roots only, expired / not yet valid / wrong host name / unknown CA, the clock floor with a
-1970 and a far-future clock, ECDSA + RSA certificates), redirects (unpinned host, http://, loop, relative), HTTP errors
+1970 and a far-future clock, ECDSA + RSA certificates), the DNS fallback to the router (answer, CNAME chain, lost first
+query, spoofed / malformed / empty / no answer, certificates still checked), redirects (unpinned host, http://, loop, relative), HTTP errors
 (404 / 500, refused connection), long URLs (GitHub-sized signed asset URLs by default; requests of 1023 / 1024 / 1025 /
 1500 / 2048 bytes; the 4095-byte maximum and a refused 4096-byte URL; an install with every URL ~2 KB), install (staging,
 MANIFEST in the installer's format, state pending + trial_seq with max_seq unchanged, extra state keys kept,
@@ -23,9 +24,12 @@ import hashlib
 import os
 import pathlib
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -75,10 +79,118 @@ class Run:
         return p.returncode, p.stdout.strip(), s
 
 
+class Dns:
+    """a UDP DNS stand-in for the router; reply(query, k) -> the datagrams to send for the k-th query"""
+    def __init__(self, reply):
+        self.reply, self.names = reply, []
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.addr = "127.0.0.1:%d" % self.s.getsockname()[1]
+        self.t = threading.Thread(target=self.loop, daemon=True)
+        self.t.start()
+
+    def loop(self):
+        while True:
+            q, a = self.s.recvfrom(2048)
+            if q == b"stop":
+                return
+            o, labels = 12, []
+            while q[o]:
+                labels.append(q[o + 1:o + 1 + q[o]].decode())
+                o += 1 + q[o]
+            self.names.append(".".join(labels))
+            for d in self.reply(q, len(self.names)):
+                self.s.sendto(d, a)
+
+    def close(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+            c.sendto(b"stop", self.s.getsockname())
+        self.t.join(5)
+        self.s.close()
+
+
+def dns_answer(q, *rrs, rcode=0, count=None):
+    head = q[:2] + struct.pack(">HHHHH", 0x8180 | rcode, 1, len(rrs) if count is None else count, 0, 0)
+    return head + q[12:] + b"".join(rrs)
+
+
+def dns_rr(typ, data, name=b"\xc0\x0c"):
+    return name + struct.pack(">HHIH", typ, 1, 60, len(data)) + data
+
+
+def dns_scenario(run):
+    """the display's DNS servers are silent (MERAKIPLUS_UPD_TEST_DNS): the updater asks the router (host only)"""
+    good = dns_rr(1, bytes([127, 0, 0, 1]))
+    bad_id = lambda q: bytes([q[0] ^ 1]) + dns_answer(q, good)[1:]   # noqa: E731
+
+    def go(reply, *args):
+        d = Dns(reply)
+        os.environ["MERAKIPLUS_UPD_TEST_DNS"] = d.addr
+        t0 = time.time()
+        try:
+            rc, _, s = run(run.root(), *(args or ("check",)))
+        finally:
+            del os.environ["MERAKIPLUS_UPD_TEST_DNS"]
+            d.close()
+        return rc, s, d.names, time.time() - t0
+
+    print("== DNS fallback: the display's DNS servers do not answer ==")
+    rc, s, names, _ = go(lambda q, k: [dns_answer(q, good)])
+    check("router answers -> available; only the pinned names were asked", rc == 0 and s.get("result") == "available"
+          and set(names) == {of.GH, of.ASSETS}, f"{rc} {s} {names}")
+    rc, s, _, _ = go(lambda q, k: [dns_answer(q, good)], "install", "--version", "6.26")
+    check("router answers -> install staged", rc == 0 and s.get("result") == "staged", f"{rc} {s}")
+    rc, s, _, _ = go(lambda q, k: [dns_answer(q, dns_rr(5, b"\x01a\xc0\x0c"), dns_rr(1, bytes([127, 0, 0, 1]), b"\x01a\xc0\x0c"))])
+    check("CNAME before the address -> available", rc == 0 and s.get("result") == "available", f"{rc} {s}")
+    rc, s, _, _ = go(lambda q, k: [] if k == 1 else [dns_answer(q, good)])
+    check("first query lost -> asked again", rc == 0 and s.get("result") == "available", f"{rc} {s}")
+    rc, s, _, _ = go(lambda q, k: [bad_id(q), b"", q[:5], dns_answer(q, good)])
+    check("answers with another ID, empty or cut short are ignored", rc == 0 and s.get("result") == "available", f"{rc} {s}")
+    for name, reply in (("no such name", lambda q, k: [dns_answer(q, rcode=3)]),
+                        ("no address in the answer", lambda q, k: [dns_answer(q)]),
+                        ("record cut off", lambda q, k: [dns_answer(q, good[:-2], count=1)]),
+                        ("record length past the end", lambda q, k: [dns_answer(q, good[:10] + b"\xff\xff" + good[12:])]),
+                        ("name label past the end", lambda q, k: [dns_answer(q, b"\x3fab", count=9)])):
+        rc, s, _, _ = go(reply)
+        check(f"router: {name} -> dns, graceful", rc == EXIT["net"] and s.get("error") == "dns", f"{rc} {s}")
+    rc, s, names, dt = go(lambda q, k: [])
+    check("router silent too -> dns after two queries, within 10 s", rc == EXIT["net"] and s.get("error") == "dns"
+          and "router" in s.get("msg", "") and len(names) == 2 and dt < 10, f"{rc} {s} {names} {dt:.1f}")
+    print("== DNS fallback: the router does not serve DNS -> the next server ==")
+
+    def go2(reply):
+        a, b = Dns(reply), Dns(lambda q, k: [dns_answer(q, good)])
+        os.environ["MERAKIPLUS_UPD_TEST_DNS"] = a.addr + "," + b.addr
+        try:
+            rc, _, s = run(run.root(), "check")
+        finally:
+            del os.environ["MERAKIPLUS_UPD_TEST_DNS"]
+            a.close()
+            b.close()
+        return rc, s, a.names, b.names
+
+    for name, reply, asked in (("silent", lambda q, k: [], 2), ("refuses (REFUSED)", lambda q, k: [dns_answer(q, rcode=5)], 1),
+                               ("fails (SERVFAIL)", lambda q, k: [dns_answer(q, rcode=2)], 1)):
+        rc, s, a, b = go2(reply)
+        check(f"router {name} -> next server, router not asked again", rc == 0 and s.get("result") == "available"
+              and len(a) == asked and set(b) == {of.GH, of.ASSETS}, f"{rc} {s} {a} {b}")
+    rc, s, a, b = go2(lambda q, k: [dns_answer(q, rcode=3)])
+    check("router says no such name (a local block) -> respected, next server not asked", rc == EXIT["net"]
+          and s.get("error") == "dns" and not b, f"{rc} {s} {a} {b}")
+
+    srv = run.rig.srv
+    saved = srv.cfg.get("cert")
+    srv.cfg["cert"] = "wrongname"
+    rc, s, _, _ = go(lambda q, k: [dns_answer(q, good)])
+    srv.cfg["cert"] = saved
+    check("router points at a server with the wrong certificate -> refused (tls)", rc == EXIT["net"] and s.get("error") == "tls", f"{rc} {s}")
+
+
 def scenario(run):
     rig = run.rig
     srv = rig.srv
-    r26 = rig.release("6.26", 4, notes="Signed test release\n- **On-device update** test\n* third line\nfourth\nfifth\n")
+    r26 = rig.release("6.26", 4, notes="Signed test release\n- **On-device update** test\n* third line\nfourth\nfifth\n"
+                      + "".join(f"line {k}\n" for k in range(6, 15)))   # 14 lines: the first 12 are kept
     rig.release("6.25", 3)
     srv.cfg["latest"] = "6.26"
 
@@ -91,8 +203,9 @@ def scenario(run):
           and out.startswith("ok available"), f"{rc} {out} {s}")
     check("check: status file names the current release, no block, op=check", s.get("current") == "6.25-aaaaaaaa"
           and s.get("blocked") == "" and s.get("op") == "check" and s.get("error") == "", str(s))
-    check("check: the signed notes.txt -> first 4 lines, markdown stripped, upper case",
-          [s.get(f"notes{i}") for i in range(1, 5)] == ["SIGNED TEST RELEASE", "ON-DEVICE UPDATE TEST", "THIRD LINE", "FOURTH"], str(s))
+    check("check: the signed notes.txt -> first 12 lines, markdown stripped, upper case",
+          [s.get(f"notes{i}") for i in range(1, 6)] == ["SIGNED TEST RELEASE", "ON-DEVICE UPDATE TEST", "THIRD LINE", "FOURTH", "FIFTH"]
+          and [s.get(f"notes{i}") for i in range(6, 13)] == [f"LINE {k}" for k in range(6, 13)] and "notes13" not in s, str(s))
     check("check: nothing written on flash (only the status file in /tmp)", tree(root) == before)
     reqs = srv.requests()
     check("check: manifest + signature + notes via GitHub's redirect chain (latest -> tag -> asset host), no asset download",
@@ -414,7 +527,7 @@ def arm_wrap(work):
     def wrap(root, cmd, env):
         envs = []
         for k in ("MERAKIPLUS_UPD_TEST_CA", "MERAKIPLUS_UPD_TEST_CONNECT", "MERAKIPLUS_UPD_TEST_KEY", "MERAKIPLUS_UPD_TEST_NOW", "MERAKIPLUS_UPD_TEST_FREE",
-                  "MERAKIPLUS_UPD_TEST_IO_TIMEOUT"):
+                  "MERAKIPLUS_UPD_TEST_IO_TIMEOUT", "MERAKIPLUS_UPD_TEST_DNS"):
             if k in env:
                 envs += ["-e", f"{k}={env[k]}"]
         return ["docker", "run", "--rm", "--platform", "linux/arm/v7", "--user", f"{os.getuid()}:{os.getgid()}",
@@ -444,6 +557,8 @@ def main():
     try:
         print("== host TEST build ==")
         scenario(Run(rig))
+        rig.srv.cfg["latest"] = "6.26"
+        dns_scenario(Run(rig))
         if "--arm" in sys.argv:
             print("== static ARM TEST build in the arm32v7 container (32-bit) ==")
             arm = build_arm_test(rig.work)

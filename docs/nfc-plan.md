@@ -1,25 +1,17 @@
 # NFC — reverse findings and read-first plan
 
 Status: **phase 1 core implemented (v6.26; tested on a machine by the maintainer, results per item of §13.3 / §14.6 not recorded)** — the `merakiplus_nfc` helper (1b) and
-the apply / bean card / DIAGNOSTICS (1c); what exactly is in, what is deferred and the hardware test plan are in
-[§13](#13-implementation-status-v626). The rest of this document is the design it follows. The tag format is documented in
-[stock-coffeesense-nfc.md](stock-coffeesense-nfc.md); the preset model, the settings overlay and the file format are in
-[presets-spec.md](presets-spec.md). Addresses are virtual addresses in `demo_v9` (1.1.1-69, symbols and debug info kept).
+the apply / bean card / DIAGNOSTICS (1c). What is in, what is deferred and the hardware test plan are in
+[§13](#13-implementation-status-v626). The rest of this document is the design it follows and the reverse findings it rests on. The tag format is documented in
+[stock-coffeesense-nfc.md](stock-coffeesense-nfc.md); the file format and the tag recipe layer are in [presets-spec.md](presets-spec.md); the bean library (the PRESETS page) and **writing recipes to tags in the stock format** (decided 2026-12-13, implemented in v6.29, not yet checked on hardware) are specified there too, the write path in [its §6](presets-spec.md#6-writing-a-tag). Addresses are virtual addresses in `demo_v9` (1.1.1-69, symbols and debug info kept).
 Confidence: **H** = proven from code; **M** = strong inference; **L** = guess.
 
-The findings in §2 are **static only**. No reader register was touched, and the read-only device probe (§12) is still
-outstanding.
+The findings in §2 are static analysis of the stock binary. The read-only device probe is in §12; on-device results are in §13.3 and §14.6.
 
 **Goal: feature parity with stock for the tags people already own.** A CoffeeSense tag from a roaster or a vendor box
 must do on Meraki+ what it does on the original UI: tap it, the recipe is applied, the bean card appears. Everything
-else NFC can do — linking tags to presets, writing Meraki+'s own NDEF cards — comes after that and is optional.
-
-> **What changed in this revision (read-first).** The earlier plan put Meraki+'s own tag format first and rejected
-> reading vendor tags. That order is reversed: phase 1 is now *CoffeeSense read parity* (§5), with the key handled by
-> runtime extraction on the owner's machine (§6). Writing or sharing tags (NDEF on NTAG) is demoted to an optional
-> later phase (§8, phase 3). Meraki+ still **never changes a tag's recipe** and the repository still carries
-> **no key material**. (Since §14 it writes one thing, on the user's command: its own roast date record in sector 0,
-> which neither the stock UI nor the CoffeeSense writer uses.)
+else comes after that: the bean library — every scanned recipe kept, own recipes made and edited on the screen and
+written to a tag in the stock format ([presets-spec.md](presets-spec.md)).
 
 ## 1. Summary
 
@@ -119,11 +111,12 @@ with `gs`, `bt`, `bw` as integers, `pw` as a one-decimal number and the other 13
 [stock-coffeesense-nfc.md](stock-coffeesense-nfc.md#verification-and-open-questions) for the shape and types; the file
 itself is not reproduced here.
 
-> **The 5 °C offset.** A tag's `bt` is not the value of the BREW TEMP setting. Stock sends `bt × 10 − 50` to word 11 and
-> stores the same number as `brewTemper`; a tag that says 92 therefore sets what the stock brew-temperature page — and
-> Meraki+'s BREW TEMP row — show as 87.0 °C (page unit: [PARITY](dev/PARITY.md), setting 4). Stock presets carry the same
-> +5.0 °C on their side. Meraki+ copies the arithmetic exactly (§5.4) and shows both numbers on the bean card (§5.6).
-> One on-device observation is still wanted to close [presets-spec Q-P1](presets-spec.md#11-open-questions) (§12, R3).
+> **The 5 °C offset.** A tag's `bt` is not the stored value of the BREW TEMP setting. Stock sends `bt × 10 − 50` to word 11
+> and stores the same number as `brewTemper`; its brew-temperature page shows word 11 + 5.0 °C, so a tag that says 92 reads
+> 92 °C there ([PARITY](dev/PARITY.md), setting 4, corrected 2026-12-11). Stock presets carry the same +5.0 °C. Meraki+
+> copies the arithmetic exactly (§5.4) and, from v6.28, shows BREW TEMP the same way — the bean card
+> needs one number only (§5.6). Up to v6.27 Meraki+ showed word 11 unchanged (87.0 for that tag) and the card showed both
+> numbers. [presets-spec Q-P1](presets-spec.md#11-open-questions) is answered.
 
 ### 2.4 Stock UI flow on tap
 
@@ -150,7 +143,7 @@ re-apply while a card rests on the reader.
 | C5 | Slot B boot: gpio0 is set by `demo.sh` before the UI starts | The reader should be powered on slot B as well. To be verified (§12 H3). Meraki+ never writes GPIO unless that is proven necessary *and* gpio0's other users are known. |
 | C6 | I²C syscalls are blocking; a full 20-block read takes a noticeable fraction of a second | They must stay off the UI loop. Hence a helper process (§4). |
 | C7 | The RF field must not disturb the scale or load cell | Stock polls constantly without visible effect, so the risk is low. Meraki+ still polls **only while idle** (no grind/brew/steam/water), since taps during a shot are ignored anyway. |
-| C8 | Vendor and roaster cards are other people's property in the user's hands | **Read-only.** The phase 1 helper contains no tag-write command at all (§5.2). |
+| C8 | Vendor and roaster cards are other people's property in the user's hands | **Never overwritten by accident.** A tap never writes (§5.2). A recipe is written only from the PRESETS page's WRITE view; a tag that holds a different recipe only after a hold-to-replace verification, with the old recipe kept and UNDO ([presets-spec §6](presets-spec.md#6-writing-a-tag)). Foreign and locked tags are never written. |
 | C9 | `config.json` is stock-owned | A tag never writes it (§5.5); the invariant from presets-spec (§10 there) covers the tag path too. |
 
 ## 4. Architecture: `merakiplus_nfc` helper
@@ -170,10 +163,11 @@ Base64, AES, JSON validation. The UI process receives decoded, normalized fields
 * **Driver.** A minimal RC522/FM175xx Type A driver:
   * SoftReset, A-mode config (the stock register values from §2.1, as data)
   * REQA/WUPA, anticollision CL1 (+ CL2 so that other tag types can be named), SELECT, HLTA, CRC_A via the chip
-  * MIFARE Classic: `MFAuthent` with key A, READ (0x30). **No value-block command, no key change, no recipe write**; the
-    one WRITE is the roast date record in block 1 (§14).
+  * MIFARE Classic: `MFAuthent` with key A, READ (0x30). **No value-block command, no key change, no trailer write.**
+    WRITE (0xA0) goes to block 1 (the roast date record, §14) and — from the PRESETS write view only — to the 20
+    payload blocks ([presets-spec §6](presets-spec.md#6-writing-a-tag)).
 
-  Type B is not needed. NTAG READ/WRITE is not part of phase 1 (it arrives with the optional phase 3b).
+  Type B is not needed. NTAG is not supported: only the stock format is read and written.
 * **Poll.** One WUPA every 250 ms (4 Hz), but only while the UI says `poll on`. That is HOME/sheets idle; it is off during
   activity and in `V_OFF`. Between polls the antenna is off.
 * **Events** (stdout, one JSON object per line, ≤ 1 KiB):
@@ -187,7 +181,8 @@ Base64, AES, JSON validation. The UI process receives decoded, normalized fields
   | `{"ev":"gone"}` | 2 consecutive empty polls after a tag |
   | `{"ev":"busy","why":"stock"}` / `{"ev":"absent"}` | Exclusivity guard tripped / no reader |
 
-* **Commands** (stdin, one per line): `poll on|off`, `diag`, `quit`. There is no `write` command in phase 1.
+* **Commands** (stdin, one per line): `poll on|off`, `diag`, `quit`, `roast …` (§14), and the write protocol of
+  [presets-spec §6.4](presets-spec.md#64-write-protocol-helper): `wscan`, `write`, `undo`.
 * **Diag.** VersionReg value, chip guess, poll/session/error counters, last UID and tag kind, last error, the exclusivity state
   and the **key source state** (never the key) are shown on DIAGNOSTICS → NFC. The first hardware session needs this.
 * **Exclusivity guard (C1).** Before each session it re-checks that no `demo_v9` is running unless stopped. If one is running, it
@@ -231,7 +226,9 @@ tap → 5.1 session → 5.2 read 20 blocks → 5.3 Base64 + AES + JSON → 5.4 v
 **A tap never writes.** The helper has no code path that sends an Ultralight write (0xA2), a value-block command
 (0xC0/0xC1/0xC2/0xB0), a trailer update or a MIFARE write (0xA0) to anything but block 1. This is enforced by a driver
 test that fails on any such command byte reaching the chip model (§9.1). The block 1 write exists for the roast date
-only and runs on an explicit SAVE; its rules are §14.
+only and runs on an explicit SAVE; its rules are §14. The recipe write (presets-spec §6) adds the 20 payload
+blocks to that table, reachable only through the `write`/`undo` commands, which the UI sends only from its WRITE view; a
+tap and the arrival logic cannot reach them.
 
 Timing: 7 authentications + 20 reads in one session. The estimate is 0.3–0.8 s over register-at-a-time I²C; it must be
 measured (§12 H9). A tag pulled away mid-read produces no event; the next poll starts over.
@@ -259,7 +256,7 @@ The helper normalizes; the UI validates against its settings table again before 
 | Tag field | Normalization (stock arithmetic) | Meraki+ setting | Controller word | Accepted when |
 |---|---|---|---|---|
 | `pw` | tenths of a gram: integer part and first decimal, further digits cut | `d` = `autoGrindWeight` | 4 | 10..309 |
-| `bt` | integer part, then **× 10 − 50** | `bt` = `brewTemper` | 11 | 850..960 on step 10 (tag values 90..101) |
+| `bt` | integer part, then **× 10 − 50** | `bt` = `brewTemper` | 11 | 800..910 on step 10 (tag values 85..96, the stock roller's range; up to v6.27: 850..960 = tag values 90..101) |
 | `bw` | integer part, then × 10 | `bw` = `autobrewWeight` | 23 | 100..990 on step 10 (tag values 10..99) |
 | `gs` | integer part | none — advisory `GRINDER n` | — | 0..100 for display; copied to a preset's `g` only when 0..40 |
 
@@ -306,21 +303,23 @@ On a decoded tag event the UI does this:
 6. **Any NACK or timeout:** roll back the words already pushed (the `save_step` rollback), keep the previous state, toast
    `TAG NOT APPLIED`.
 
-What follows from the overlay model, with no extra code:
+What follows from the overlay model:
 
 * The recipe **survives a reboot and a controller restart** (boot push and re-push read `effective`), like stock's does.
 * Editing dose, temperature or yield afterwards becomes a tweak; HOME shows the bean pill with a dot.
 * Steam, hot water, grind mode and pre-infusion are untouched by a tag — as on stock.
 * **CLEAR TAG RECIPE** on the bean sheet removes the layer and pushes the values underneath (preset or base). Applying a
   preset or BASE SETTINGS clears it too.
-* **SAVE AS PRESET** (phase 2) turns the current effective GRIND + BREW values and the bean card into a normal preset.
+* **The library** (phase 2, presets-spec): every tapped recipe is kept in the PRESETS list automatically, so there is no
+  SAVE AS PRESET.
 * SWITCH TO ORIGINAL pushes `base` first (presets-spec §4.5), and the assert step restores the tag recipe on return.
+  Not implemented yet (§13.2).
 * Stock clears its own applied-preset marker on a tap. Meraki+ keeps the preset active underneath, because only three
   values changed and the rest of the preset is still what the controller holds.
 
 Rejected alternative: writing the three values to `config.json` through the existing SAVE path. It is what stock does and
 it would need no overlay, but it lets a tag change a stock-owned file with no way back, and it breaks the rule that makes
-presets safe to reason about. The overlay engine is needed for presets anyway (phase 1a).
+presets safe to reason about. The same overlay is what presets use (presets-spec §3.2).
 
 ### 5.6 Bean card
 
@@ -334,9 +333,9 @@ A sheet in the Meraki+ style (it is a re-design, not a copy of the stock page):
      COCOA · CHERRY                      f1..f3
      1200 M · WASHED · SINGLE ORIGIN     el, pr, ct
      ROAST ●●●○○○○  MEDIUM-LIGHT         rl
-     18.0 G → 36 G · 92°  (SET 87.0°)    pw, bw, bt and the BREW TEMP value it maps to
+     18.0 G → 36 G · 92°                 pw, bw, bt (the number BREW TEMP then shows)
      GRINDER 12                          gs
-     CLEAR TAG RECIPE     SAVE AS PRESET (phase 2)
+     CLEAR TAG RECIPE     IN PRESETS ✓ (phase 2)
 ```
 
 * **Text.** Tag text is arbitrary UTF-8; the UI font has A–Z, ÆØÅ, digits and a few signs. Text is upper-cased, Latin
@@ -344,35 +343,20 @@ A sheet in the Meraki+ style (it is a re-design, not a copy of the stock page):
   cut with an ellipsis at its pixel budget for the round screen. Non-Latin scripts cannot be shown (limitation, §12 R8).
 * **Labels** for `pr`, `rl` and `ct` are Meraki+'s own EN/DA strings for the codes in the
   [reference mapping](stock-coffeesense-nfc.md#json-fields-and-encoding); an unknown code shows nothing.
-* **Temperature.** The card shows the tag's number and, in brackets, the BREW TEMP value it results in, because the two
-  differ by 5 °C (§2.3). The bracket disappears if Q-P1 ends with Meraki+ changing how it labels brew temperature.
+* **Temperature.** The card shows the tag's number, which is also what BREW TEMP shows once the tag is applied (§2.3).
+  Up to v6.27 the card added the BREW TEMP value in brackets (*(SET 87.0°)*), because Meraki+ then showed word 11 unchanged.
 * **Background (phase 1d).** `bgn` → `/customer/imgs/nfc/<bgn>.png`, read at runtime from the **stock image directory on
-  the machine** and never shipped by this project. It needs a small PNG decoder in the UI (none exists today): bounded
+  the machine** and never shipped by this project. It needs a small PNG decoder in the UI: bounded
   size, non-interlaced 8-bit only, a dark scrim under the text. Missing file, unsupported PNG or decoder error → the plain
   card. Which files exist per firmware is open (§12, R6).
-* **Sound.** A new generated `tag.wav` (`tools/gen_audio.py`, the `merakiplus_snd` path, follows the sound setting). The
-  stock `nfc.mp3` is a vendor file and is not used.
+* **Sound.** Not implemented (§13.2). The planned sound is a generated `tag.wav` (`tools/gen_audio.py`, played by the
+  `merakiplus_snd` path, following the sound setting). The stock `nfc.mp3` is a vendor file and is not used.
 * **Lifetime.** The card closes on tap or after 8 s. The bean stays reachable: HOME shows a pill with the first name line
   (`EXAMPLE COFFEE`, with `•` when tweaked) that reopens the sheet, and the GRIND and BREW rows mark values that come
   from the tag.
 * Meraki+ does **not** write `/customer/nfc.json`. The bean card lives in Meraki+'s own file.
 
-New strings (EN / DA, draft; the usual selftest classes apply):
-
-| ID | EN | DA |
-|---|---|---|
-| TX_TAG_TITLE | BEAN CARD | BØNNEKORT |
-| TX_TAG_APPLIED | %s · RECIPE SET | %s · OPSKRIFT SAT |
-| TX_TAG_FAIL | TAG NOT APPLIED | TAG IKKE ANVENDT |
-| TX_TAG_BUSY | BUSY — TAP THE TAG AGAIN | OPTAGET — HOLD TAGGET IGEN |
-| TX_TAG_UNREADABLE | TAG NOT READABLE | TAG KAN IKKE LÆSES |
-| TX_TAG_UNSUPPORTED | UNSUPPORTED TAG | TAG UNDERSTØTTES IKKE |
-| TX_TAG_NOKEY | CANNOT READ COFFEESENSE TAGS — SEE DIAGNOSTICS | KAN IKKE LÆSE COFFEESENSE-TAGS — SE DIAGNOSE |
-| TX_TAG_RANGE | %s — OUT OF RANGE, NOT SET | %s — UDEN FOR OMRÅDE, IKKE SAT |
-| TX_TAG_SETNOTE | (SET %s) | (SAT %s) |
-| TX_TAG_CLEAR | CLEAR TAG RECIPE | RYD TAG-OPSKRIFT |
-| TX_TAG_MODE | NFC TAGS | NFC-TAGS |
-| TX_TAG_MODE_TAP / _ASK / _OFF | APPLY ON TAP / ASK FIRST / OFF | ANVEND VED TAP / SPØRG FØRST / FRA |
+Strings (EN / DA) are the `TX_TAG_*` entries of the string list in `src/merakiplus.c`, next to the `TX_SL_NFC` block.
 
 ### 5.7 Arrival, debounce and a tag left on the reader
 
@@ -489,9 +473,16 @@ This is the maintainers' reasoning, **not legal advice**; item 10 of the README'
 * **No protection of anyone's work is defeated.** The AES layer hides a recipe (numbers and a bean description) on a tag
   the user holds; it does not gate access to the program or to any other protected work. The payload is not authenticated
   and the MIFARE sector key is the public transport default.
-* **The recipe stays the roaster's.** Meraki+ neither alters nor produces the CoffeeSense payload (sectors 1–15) and never
-  encrypts with the vendor key. A roaster's tag is read the way the machine it was made for reads it. The roast date
-  record (§14) is written next to it, only when the owner asks for it, in plain bytes of Meraki+'s own format.
+* **Writing tags in the same format (decided 2026-12-13).** Meraki+ also writes recipes in the CoffeeSense format, so that
+  a tag made on a Meraki+ machine works with the machines it is used with — the original UI included — and in the
+  CoffeeSense writer application. Producing data the other program reads is the interoperability Art. 6 describes. The
+  key is used for nothing else: it is still found on the owner's machine at run time, held in the helper's memory only
+  and never written anywhere (the undo store holds encrypted payloads only, presets-spec §6.4). Up to this decision the
+  design read tags only; the reasoning above is unchanged by it.
+* **Someone else's recipe is not overwritten by accident.** A roaster's tag is read the way the machine it was made for
+  reads it. Writing onto a tag that holds a different recipe needs a hold-to-replace verification bound to that tag,
+  saves the old recipe in the library first and can be undone (presets-spec §6.2–§6.3); foreign and locked tags are
+  never written. The roast date record (§14) stays plain bytes of Meraki+'s own format.
 * **Other jurisdictions differ** (for example the conditions of the US interoperability exemption). The feature is off
   when `NFC TAGS` is `OFF`, and a user who is unsure can leave it there.
 * **Hygiene.** A leaked key cannot be un-published. Keeping it — and everything derived from it — out of the tree, the
@@ -503,18 +494,16 @@ This is the maintainers' reasoning, **not legal advice**; item 10 of the README'
 |---|---|---|---|
 | **1** | **CoffeeSense tags work: tap → recipe applied → bean card** (§5), plus DIAGNOSTICS → NFC | reader, key provider, overlay engine | **1** |
 | 2 | Bean card backgrounds from the machine's stock image directory | PNG decoder | 1d |
-| 3 | **Presets in the UI** (list, sheet, save current) and **SAVE AS PRESET** from a bean card (presets-spec) | overlay engine (1a) | 2 |
-| 4 | Import stock presets; name editor | 2a | 2b |
-| 5 | *Optional:* link any tag's UID to a preset (a tag as a "preset button") | 1b, 2a | 3a |
-| 6 | *Optional:* Meraki+'s own recipe/bean cards on NTAG (NDEF, presets-spec §7): write a preset to a tag, read it on any Meraki+ machine, phone-writable | NTAG read/write (H6) | 3b |
+| 3 | **Bean library (PRESETS page)**: every scanned recipe kept, apply from the list, make and edit recipes with an on-screen keyboard ([presets-spec.md](presets-spec.md)) | tag layer (1c) | 2 |
+| 4 | **Write recipes to tags in the stock format**, with the overwrite safety of presets-spec §6 | 2, the helper's write path | 3 |
+| 5 | *Optional:* import stock presets into the library (presets-spec §2) | 2 | 4 |
 | 7 | Roast-date freshness, maintenance tags, guest mode, user profile tags, show the last stock bean card (`/customer/nfc.json`, read-only) | 1 or 3 | 4 |
 | — | Tap-to-wake / tap-to-preheat | Off by default and only behind an explicit setting: a tag should not heat a boiler unattended | 4 (optional) |
-| — | Writing CoffeeSense (MIFARE Classic) tags | **Rejected** for the recipe: Meraki+ never writes sectors 1–15 and never encrypts with the vendor key. (The roast date record in sector 0 is §14.) The [reference](stock-coffeesense-nfc.md#generate-an-mct-file-and-write-it-to-an-existing-tag) describes how users can write tags with other tools | — |
+| — | Meraki+'s own tag format (NDEF on NTAG, a plaintext format) | **Not planned**: only the stock format is written (decided 2026-12-13) | — |
 
 ## 8. Phasing
 
-Effort is in focused developer days including selftest, previews, docs and the review loop. It excludes waiting for the
-machine. Every phase lands as pull requests against `main`; code phases need the full E2E gate; versions are assigned
+Every phase lands as pull requests against `main`; code phases need the full E2E gate; versions are assigned
 only in a release PR.
 
 ### Phase 0 — hardware probe and key-source check (read-only), in parallel with 1a · 0.5 d + one session at the machine
@@ -528,24 +517,22 @@ only in a release PR.
 
 ### Phase 1 — CoffeeSense read parity · 11–14 d
 
+Implemented in v6.26; what is left open is in §13.2.
+
 **1a — overlay engine (no NFC, no hardware) · 2.5–3 d**
-* **Scope:** the part of presets-spec that everything else stands on: the own file (§5 there), `effective` with the
-  tweak/tag/preset/base layers (§3.2), the tweak SAVE path (§4.3), boot push / controller-restart re-push / run.sh assert
-  from `effective` (§4.4), base push on SWITCH TO ORIGINAL (§4.5), HOME pill, BASE SETTINGS / clear. No preset list yet.
-* **Tests:** presets-spec §10 for those parts, including the **`config.json` md5 invariant**.
+* **Scope:** the tweak, preset and base layers of presets-spec §3.2–§4.5, the own file, HOME pill, BASE SETTINGS and
+  clear. Only the tag layer was built; the preset layers it described were dropped for the bean library (presets-spec,
+  2026-12-13).
+* **Tests:** presets-spec §10, including the **`config.json` md5 invariant**.
 * **Risk:** it touches the boot push, the most safety-relevant path; it needs the frame-policy tests.
 
 **1b — `merakiplus_nfc` helper · 4–5 d**
 * **Scope:** driver (session, CL1/CL2, `MFAuthent`, READ), poll/arrival logic, exclusivity guard, key provider (§6),
-  Base64/AES/JSON decode (§5.3), normalization (§5.4), events, diag, host and fake-reader builds.
-* **Files:** new `src/merakiplus_nfc.c`, `build.sh`, `bin/merakiplus_nfc` + `MD5SUMS`/`BIN_MD5`/`BIN_SHA256`,
-  `tests/check_bins.py` (reproducible list), `tests/hygiene.py` (§9.4), `tests/test_nfc.py`, `tools/gen_nfc_fixtures.py`,
-  `tools/merakiplus.py` (install/revert the helper; `revert` removes `nfc.key`), `sim/` addendum.
+  Base64/AES/JSON decode (§5.3), normalization (§5.4), events, diag, host and fake-reader builds. Files: §13.1.
 
 **1c — UI: apply, bean card, diagnostics · 3–4 d**
 * **Scope:** helper lifecycle and poll gating, event parser, tag layer apply (§5.5), arrival policy (§5.7), bean card sheet
-  (text), HOME pill, row markers, `NFC TAGS` setting, DIAGNOSTICS → NFC, tag sound, EN/DA strings, docs
-  (`docs/dev/UI_v6.md`, `docs/ui-guide.md`, README, CHANGELOG).
+  (text), HOME pill, row markers, `NFC TAGS` setting, DIAGNOSTICS → NFC, EN/DA strings, docs.
 
 **1d — bean card backgrounds · 1.5–2 d** (can ship after 1c)
 * **Scope:** bounded PNG decoder, `bgn` → file, scrim, fallback. Needs the phase 0 file listing.
@@ -553,27 +540,15 @@ only in a release PR.
 **Hardware verify for phase 1** — §9.3. **Exit criterion:** every CoffeeSense tag the testers own produces the same
 dose, brew temperature and yield on the controller as it does under stock.
 
-### Phase 2 — presets UI · 3–3.5 d (2a ≈ 2 d, 2b ≈ 1.5 d)
-* **2a:** PRESETS list and preset sheet, save current, apply/update/discard, groups, icon, delete, SAVE AS PRESET from a
-  bean card (keeps the card fields with the preset). presets-spec §8.
-* **2b:** stock preset import (§6 there) and the name roller editor (if Q-P2 = yes).
-* No hardware dependency: if the machine session for phase 1 is delayed, phase 2 can be done before 1b–1d.
+### Phase 2 — the bean library (PRESETS page) · 7–9 d
+Specified in [presets-spec.md](presets-spec.md) (its P1 and P2): the library file and collecting, the list, the card,
+apply from the list, delete; then the card editor, the on-screen keyboard, the pick lists and the tag-space meter. No
+hardware dependency. Not started.
 
-### Phase 3 — optional: tag links and Meraki+'s own cards
-* **3a — link a tag to a preset · 1.5–2 d.** LINK NFC TAG in the preset sheet ("HOLD A TAG TO THE READER"); tapping a linked
-  tag applies its preset. Any tag works, by UID. A CoffeeSense tag that is also linked applies the preset, not its own
-  recipe. Map file `/new_customer/merakiplus/nfc` (same atomic pattern):
-  ```
-  v=1
-  tag=04A1B2C3D4E580 7f3a91c2
-  tag=3B9C11F0 0c41d2e9
-  ```
-  At most 32 `tag=` lines. A UID links to one preset; a preset can have several tags. Deleting a preset drops its links.
-* **3b — NDEF write/share · 4–5 d.** NTAG READ/WRITE/GET_VERSION in the driver, NDEF TLV build/parse (Type 2: CC page 3,
-  TLV 0x03, short and long records), the MIME + URI message from presets-spec §7, WRITE TO TAG (NTAG only, capacity check,
-  write → read back → compare, **refuse MIFARE Classic** and locked tags), card view, APPLY ONCE / SAVE AS PRESET.
-  Depends on H6 (does the reader handle NTAG21x at all?). Tests: NDEF round trip per tag size; phone-written cards parse;
-  oversize refused; `v=2` → `NEWER CARD FORMAT`; a half-written tag → no apply; stock ignores the tag.
+### Phase 3 — writing tags in the stock format · 5–6 d + one session at the machine
+presets-spec P3 and P4: AES encryption and the write protocol in the helper ([§6.4 there](presets-spec.md#64-write-protocol-helper)),
+the fake chip with tearing, the WRITE view with the overwrite rules and UNDO, then hardware checks HW14–HW20.
+**Release gate:** a tag written by Meraki+ reads correctly under the stock UI and in the writer application (HW15).
 
 ### Phase 4 — extras · 1–2 d each
 Roast-date freshness, maintenance tags and reminders, guest mode, user profiles, last stock bean card, optional
@@ -606,10 +581,11 @@ Two levels, both additive to `sim/CONTRACT.md` (the directory is shared with the
   synthetic stock binary containing the test key. This runs read → key lookup → decode → apply → controller words on
   `mcu_sim` end to end.
 
-Scenarios (`sim/scenarios/`, additive): `nfc_cs_tap_apply`, `nfc_cs_left_on_reader`, `nfc_cs_retap`, `nfc_cs_busy`,
-`nfc_cs_out_of_range`, `nfc_cs_bad_payload`, `nfc_cs_nokey`, `nfc_cs_reboot_persist`, `nfc_cs_switch_to_stock`,
-`nfc_cs_ask_first`, `nfc_absent`, `nfc_stock_running`. Each checks the controller words on the `mcu_sim` side, the frame
-shapes (single-word only) and the unchanged `config.json`.
+Scenarios in `sim/scenarios/` (additive) that exist: `coffeesense_read_apply`, `coffeesense_bad_tag`, `coffeesense_busy`,
+`coffeesense_ask_first`, `coffeesense_bean_card`, `coffeesense_bean_grind`, `coffeesense_restart_first_tap`,
+`coffeesense_restart_resting`, `coffeesense_full_chain`. The scenarios that were planned under other names
+(`nfc_cs_*`, `nfc_absent`, `nfc_stock_running`) are not in the repository. The scenarios check the controller words on the
+`mcu_sim` side, the frame shapes (single-word only) and the unchanged `config.json`.
 
 ### 9.3 Hardware verification with real tags (needs the machine and its owner)
 
@@ -654,27 +630,20 @@ from a generator export); Meraki+ running with stock stopped or on a slot B boot
   reader can reach the screen. This is why applying on tap — stock's behaviour — is acceptable as the default.
 * **Tag content is untrusted input.** The payload is unauthenticated: anyone with the format and a key can make a tag. The
   decoder is bounded and fuzzed; text is sanitized before it is drawn or stored; `bgn` cannot name a path.
-* **One write.** The roast date record in block 1, on SAVE only (§14); no other tag-write code exists. The optional phase 3b writes NTAG only and refuses MIFARE Classic.
-* **A UID is not identity.** UIDs are readable by anyone and cloneable. Linking a UID (phase 3a) is a convenience button and
-  never an authorization.
+* **Two writes, both on the owner's command.** The roast date record in block 1, on SAVE only (§14), and a
+  recipe, from the PRESETS write view only, under the rules of presets-spec §6: blank and own tags directly, another
+  recipe only after the hold-to-replace verification, foreign and locked tags never. No trailer, key, access-bit or
+  value-block command exists.
+* **A UID is not identity.** UIDs are readable by anyone and cloneable. The library's tag records (presets-spec §3.4) are a
+  convenience and never an authorization.
 * **Tags carry no secrets** and Meraki+ stores none from them: no Wi-Fi data, no personal data beyond a bean description.
 * **Key material:** §6. In memory on the device only; nothing derived from it in the repository, the binaries, CI or logs.
-* `presets` (with the tag layer and bean card), the optional `nfc` map and the optional `nfc.key` live under
-  `/new_customer/merakiplus/` and are removed by `revert`. Nothing under `/customer/` is written.
+* `presets` (with the tag layer and bean card), `library`, the helper's `nfc-undo` and the optional `nfc.key` live under
+  `/new_customer/merakiplus/`. `revert` removes `nfc.key` and `nfc-undo`; `presets` and `library` go with `--purge`. Nothing under `/customer/` is written.
 
 ## 11. Effort overview
 
-| Phase | Effort | Depends on |
-|---|---|---|
-| 0 probe + key-source check | 0.5 d + session | machine online |
-| 1a overlay engine | 2.5–3 d | — |
-| 1b NFC helper (read, key, decode) | 4–5 d | 0 for the chip details; can start against the chip model |
-| 1c UI: apply, bean card, DIAG | 3–4 d | 1a, 1b |
-| 1d backgrounds | 1.5–2 d | 1c, 0 (file listing) |
-| 2 presets UI | 3–3.5 d | 1a |
-| 3a tag links (optional) | 1.5–2 d | 1b, 2a |
-| 3b NDEF write/share (optional) | 4–5 d | 1b, 2a, H6 |
-| 4 extras | 1–2 d each | 1 or 3 |
+Effort estimates were planning figures and are not kept. Phase status is in §8 and §13.1.
 
 ## 12. Open questions, risks and the read-only probe
 
@@ -687,7 +656,7 @@ from a generator export); Meraki+ running with stock stopped or on a slot B boot
 | H3 | gpio0 on a slot B boot; is gpio0 shared with something else? | `cat /sys/class/gpio/gpio0/{direction,value}` on both boots; read the board/boot script context |
 | H4 | Does `demo_v9` hold `/dev/i2c-1` open? | `ls -l /proc/$(pidof demo_v9)/fd`. An earlier session already saw the fd and labelled it "touch"; touch is on i2c-0, so it is the reader |
 | H5 | Can Meraki+ read while stock is SIGSTOPped, and does stock recover after SIGCONT? | §9.3 V1, V9. **Risk:** if not, NFC works on slot B boots only |
-| H6 | Does the reader handle NTAG21x (CL2, READ/WRITE) at the antenna's range? | Only matters for the optional phase 3b |
+| H6 | Does the reader handle NTAG21x (CL2, READ/WRITE) at the antenna's range? | Not needed: only MIFARE Classic tags are written |
 | H7 | Antenna position and read range (through the display glass?) | Tap test |
 | H8 | Which machines have the reader at all (Gen 1, Gen 2)? | Probe, and reports from owners (a Gen 2 owner runs Meraki+; ask for the phase 0 listing). The UI hides NFC when it is absent |
 | H9 | Duration of a full 20-block read over I²C; shortest tap that works | §9.3 V13. **Risk:** if it is well over 1 s, taps feel unreliable; mitigation is a "hold the tag" hint and a faster register access pattern |
@@ -698,8 +667,8 @@ from a generator export); Meraki+ running with stock stopped or on a slot B boot
 |---|---|---|
 | R1 | **Key lookup on other firmware builds.** Verified on two builds (§6.1). A build without symbols, or with a different key, breaks the default source | Phase 0 records the build on each tester's machine. Fallbacks §6.3. The structure check fails closed |
 | R2 | **Does the same key cover roaster and third-party tags?** Generator-written tags work on stock, so they must use the stock key — but this is inference until V3 | §9.3 V3 with tags from several sources |
-| R3 | **The 5 °C offset (Q-P1).** The arithmetic is proven; what the user *sees* on stock after a tap is taken from the parity table, not from a tap test | §9.3 V2: tap a tag with a known `bt` under stock and read the stock brew-temperature page |
-| R4 | **Range parity.** Stock applies any value; Meraki+ skips values outside the editor range. Generators allow `bt` 85–100, and 85–89 maps below the BREW TEMP minimum | Collect the values on real tags (V2). If real tags need it, decide separately whether the BREW TEMP range itself is too narrow — a tag never widens it |
+| R3 | **The 5 °C offset (Q-P1) — closed 2026-12-11.** The stock brew-temperature page shows word 11 + 5.0 °C (code, stock 1.1.1-69 and 1.1.1-70; an owner's machine agrees), so a tag's `bt` is the number the page shows. Meraki+ shows it the same way from v6.28 | — |
+| R4 | **Range parity.** Stock applies any value; Meraki+ skips values outside the editor range. Generators allow `bt` 85–100. With BREW TEMP at the stock roller's range (85–96 shown, from v6.28) 85–96 is applied and 97–100 is skipped; stock's NFC path would send those (word 11 = 920..950), its settings page cannot. Up to v6.27 it was 90–101 applied, 85–89 skipped | Collect the values on real tags (V2). If real tags need it, decide separately whether the BREW TEMP range itself is too narrow — a tag never widens it |
 | R5 | **`gs` scale.** Generators allow 0–100; stock presets use 0–40 for the same display slot; stock applies no clamp on the NFC path. What stock shows for `gs` > 40, and whether 0 means "no recommendation", is unknown | Tap test under stock with `gs` 0, 40, 41, 100. Until then: show 0..100 as given, copy to a preset only when 0..40 (presets-spec Q-P4) |
 | R6 | **Background PNGs per firmware.** The reference lists 47 codes; which files exist on a given machine, their size and PNG type are unknown | Phase 0 listing (names, sizes, IHDR). Fallback is the plain card |
 | R7 | **Stock labels** for `pr`/`rl`/`ct`, and the meaning of process code 6 (generators call it "Wet-Panting") | V2 observation; Meraki+ uses its own labels and shows nothing for a code it cannot name |
@@ -741,12 +710,12 @@ grep -c presetStore /customer/config.json
 
 ### 13.2 Deliberate simplifications and what is deferred
 
-* **No preset engine yet (rest of 1a).** The layer is the tag only. A SAVE of DOSE / BREW TEMP / YIELD while it is active
+* **The layer is the tag only.** The preset layers of the old design were dropped for the bean library (presets-spec). A SAVE of DOSE / BREW TEMP / YIELD while it is active
   writes `config.json` as before (the user's own edit) and takes that field out of the layer, instead of becoming a
   tweak. A tag whose value is out of range leaves that field as it was (it is not reverted to `base`).
 * **SWITCH TO ORIGINAL** does not push `base` first (§4.5 of presets-spec): the stock UI's own next block write sends its
   values. On return, the activity frames and the boot push carry the tag's values again.
-* **No tag sound, no SAVE AS PRESET.** Backgrounds (1d) and the HOME bean pill are in since §14.
+* **No tag sound.** The library (phase 2) replaces SAVE AS PRESET. Backgrounds (1d) and the HOME bean pill are in (§14, §5.6).
 * **ASK FIRST** is implemented; **APPLY ON TAP** is the default (stock parity).
 
 ### 13.3 Hardware verification plan (next machine session)
@@ -769,8 +738,8 @@ Open questions carried: **R1** (key lookup on other firmware builds — two buil
 
 ## 14. The bean on the machine: background, grind range, roast date (v6.26)
 
-Status: **implemented; on the reference machine (Gen 1) the owner confirmed writing a roast date to a tag, reading it back after CLEAR, and the
-UI (2026-12-02, HW8 without the phone dump). The maintainer reported the release as tested on a machine on 2026-12-03; results for HW9–HW13 are not recorded one by one.** User-facing description: [ui-guide.md §26](ui-guide.md#26-coffeesense-tags-v626).
+Status: **implemented.** On the reference machine (Gen 1) the owner confirmed writing a roast date to a tag, reading it back after CLEAR, and the
+UI (2026-12-02, HW8 without the phone dump). The maintainer reported the release as tested on a machine on 2026-12-03; results for HW9–HW13 are not recorded one by one. User-facing description: [ui-guide.md §26](ui-guide.md#26-coffeesense-tags-v626).
 
 ### 14.1 Why a tag can carry a roast date
 

@@ -30,8 +30,7 @@ Successfully decoding a card provides no proof of its writer or integrity.
 The stock parser expects all 17 properties. A missing property reaches the `json error` path.
 The table describes the types verified in Dial-In’s plaintext JSON. Its four recipe values are numbers.
 The other 13 fields are strings, including the numeric-looking codes. In the saved Paperbunker JavaScript,
-all 17 values are sent to its server as strings, along with a separate `format` option. The request body
-shows the form inputs. The server’s serialized tag payload remains encrypted in the saved exports.
+all 17 values are sent to its server as strings, along with a separate `format` option. The server’s serialized tag payload remains encrypted in the saved exports.
 
 | Key | JSON type | Values emitted or accepted by Dial-In | Meaning and stock use |
 |---|---|---|---|
@@ -61,9 +60,7 @@ attributes. Paperbunker’s server-side validation was unavailable for inspectio
 
 These limits come from the generator code or form. The valid range in the stock NFC reader remains unverified for
 each field. In particular, **0–100 is a generator input range for `gs`**. The stock preset format documents its own
-0–40 grind setting. The stock NFC values accepted at either end of the scale still need a tag test.
-[Stock preset capture](presets-spec.md)
-[Paperbunker NFC Tools](https://nfc-tools.paperbunker.cz/)
+0–40 grind setting ([stock preset format](presets-spec.md#2-stock-already-has-presets-reversed)). The stock NFC values accepted at either end of the scale still need a tag test.
 
 Name, origin and flavour text all count toward the [stock payload budget](#tag-layout-dump-format-and-stock-capacity).
 Stock display clipping and character support remain unverified.
@@ -167,7 +164,7 @@ recommendation. [Original firmware analysis](nfc-plan.md#24-stock-ui-flow-on-tap
 |---|---|
 | MIFARE Classic 1K | 16 sectors of four 16-byte blocks. The last block of each sector is its trailer. |
 | `.mct` representation | `+Sector: N` followed by four lines of 32 hex characters each. A full dump has 16 headers and 64 block lines. |
-| Sector 0 | Reserved from the payload. Blocks 1 and 2 are unused by the stock UI and by the CoffeeSense writer; Meraki+ can keep a roast date record in block 1 ([nfc-plan.md §14](nfc-plan.md#14-the-bean-on-the-machine-background-grind-range-roast-date-v626)). Current Dial-In code uses a non-zero manufacturer-block template. One older Dial-In export has a zero-filled block 0. Leave sector 0 of the target tag as it is. |
+| Sector 0 | Reserved from the payload. Blocks 1 and 2 are unused by the stock UI and by the CoffeeSense writer; Meraki+ can keep a roast date record in block 1 ([nfc-plan.md §14](nfc-plan.md#14-the-bean-on-the-machine-background-grind-range-roast-date-v626)). Meraki+ can also write the recipe itself in this format (planned, [presets-spec.md §6](presets-spec.md#6-writing-a-tag)): blocks 4–29 only, with the overwrite rules described there. Current Dial-In code uses a non-zero manufacturer-block template. One older Dial-In export has a zero-filled block 0. Leave sector 0 of the target tag as it is. |
 | Payload blocks read by stock | Absolute blocks `4–6, 8–10, 12–14, 16–18, 20–22, 24–26, 28–29`. Block 30 is outside the read window even though it is a data block in sector 7. |
 | Padding in data blocks | The inspected dumps have zero-filled bytes in the payload area after the Base64 text. For inspection, concatenate data blocks in order and trim trailing NUL bytes before decoding Base64. A partially filled final block is normal. This padding is separate from PKCS#7 inside the ciphertext. |
 

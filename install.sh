@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # install.sh — install or update Meraki+ on a MerakiTech Gen1/Gen2 display.
 #
+#   ./install.sh                              guided: finds the display and asks for everything
 #   ./install.sh --ip 192.168.1.50            install into slot B and start it now (no reboot)
 #   ./install.sh --scan                       find the display on your network first
 #   ./install.sh --ip ADDR --dry-run          show every step, change nothing
@@ -65,9 +66,7 @@ else
 fi
 
 if [ "$#" -eq 0 ]; then
-  echo "usage: ./install.sh --ip ADDR [--persist] [--gesture] [--dry-run]   (or --scan)"
-  echo "       ./install.sh --help"
-  exit 2
+  exec python3 "$TOOL"     # no options: guided mode — finds the display and asks for everything (--help: all options)
 fi
 case "${1:-}" in -h|--help) exec python3 "$TOOL" install --help;; esac
 python3 "$TOOL" install "$@"

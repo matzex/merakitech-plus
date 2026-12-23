@@ -1,27 +1,27 @@
 # Time & scheduling (v6.16) — clock, 12/24 h, planned pre-heat, auto off
 
 This page records how the stock UI (`demo_v9`, symbols kept) and the controller firmware (MEM03) handle
-time, and what Meraki+ does with it from v6.16. Addresses are virtual addresses in `demo_v9` unless
+time, and what Meraki+ does with it. Addresses are virtual addresses in `demo_v9` unless
 marked *MCU*. Strings in `demo_v9`'s read-only data are at file offset = VA − 0x10000.
 
 ## 1. Summary
 
-| Topic | Stock UI (reversed) | Meraki+ v6.16 |
+| Topic | Stock UI (reversed) | Meraki+ |
 |---|---|---|
-| `timemode` | **1 = 24 h, 0 = 12 h** (A.M./P.M.). `update_time` 0xD5944 XORs `model[0x59]` with 1 before testing it | Fixed. Up to v6.15 the row was inverted (it showed 24-HOUR for 0) |
+| `timemode` | **1 = 24 h, 0 = 12 h** (A.M./P.M.). `update_time` 0xD5944 XORs `model[0x59]` with 1 before testing it | Same semantics; the row shows 12-HOUR for 0 and 24-HOUR for 1 |
 | Clock source | SoC system clock, kept in **UTC**. Set only by an HTTP query (`time_sync_thread` 0x13FDEC) → `date -s` + `hwclock -w` | Reads the same SoC clock. **No network sync of its own** |
 | Local time | UTC + zone table entry (`timeZone` index) + 1 h if `sumtime` and the DST window | Same. The DST window is computed from the region's rule (see §3.3) |
 | Clock display | Status bar, `"%02d:%02d"` or `"%02d:%02d A.M./P.M."` | HOME top line + DIAGNOSE → TIME · SCHEDULE, same format |
 | Pre-heat schedule | Up to 30 entries in the binary `/customer/config.bin` | One entry in `/new_customer/merakiplus/schedule` (not shared with stock) |
 | Arming | Only at power-off: the next occurrence goes out as the **cmd8 alarm** | The same frame at power-off, **plus** pre-armed while on |
 | Cancel | No entry → alarm 0/0/0 | Same; switching the schedule off sends 0/0/0 once |
-| Auto off | Fixed 30 min idle → power-off (with the alarm) | **30 min by default** (v6.23, like stock); off / 15 / 20 / 30 / 60 min selectable |
+| Auto off | Fixed 30 min idle → power-off (with the alarm) | **30 min by default**, like stock; off / 15 / 20 / 30 / 60 min selectable |
 
 ## 2. `timemode` (TIME FORMAT)
 
 * `model_data_init` 0xCEF40: `model[0x59] = (getTimeMode() != 0)` (store at 0xCEF94). `getTimeMode` 0xD2064 reads the
   config key `timemode` (string at 0x16539C).
-* `update_time` 0xD5944 loads `model[0x59]`, XORs it with 1 at 0xD5970 (the step v6.1 missed) and branches on
+* `update_time` 0xD5944 loads `model[0x59]`, XORs it with 1 at 0xD5970 and branches on
   the result (0xD5978/0xD597C), as pseudocode:
   ```
   if model[0x59] == 1:                   # 24 h
@@ -34,9 +34,8 @@ marked *MCU*. Strings in `demo_v9`'s read-only data are at file offset = VA − 
   ```
 * The settings switch is labelled **"24-Hour Format"** (0x171F60); its click handler (0xFCD60) toggles
   `model[0x59]`, draws the switch ON when it is 1 (`switch_update`) and saves it with `setTimeMode` (0xFCDEC).
-* Consequence: the factory config (`timemode = 1`) means a **24-hour** clock. v6.1 read the branch without the
-  `eor` and labelled the values the other way round; v6.16 fixes the labels (`OPT_TIME = {12-HOUR, 24-HOUR}`),
-  so SAVE now writes the value stock expects. The selftest checks the semantics and eight format vectors.
+* Consequence: the factory config (`timemode = 1`) means a **24-hour** clock. The labels are
+  `OPT_TIME = {12-HOUR, 24-HOUR}`, so SAVE writes the value stock expects. The selftest checks the semantics and eight format vectors.
 
 ## 3. Clock
 
@@ -56,7 +55,7 @@ marked *MCU*. Strings in `demo_v9`'s read-only data are at file offset = VA − 
 `0x1A5890`, 136 entries × 12 bytes: `{int offset_s; char *label; char *name}` (e.g. #48 = +3600,
 "UTC+01:00", "Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna"). Meraki+ copies it verbatim (`TZT[]`), including
 two stock quirks: #30 Newfoundland is −2:30 under the label −03:30, and #135 Kiritimati is +14:00 under the label
-+13:00. The TIME ZONE row stays locked (it is set in the stock UI); v6.16 shows the label and the place names.
++13:00. The TIME ZONE row stays locked (it is set in the stock UI); the label and the place names are shown.
 
 ### 3.3 Daylight saving (`sumtime`)
 Stock's DST window (model+0x15B8..0x15CC, RAM only) is written only by the HTTP time sync, from the dates in the
@@ -132,21 +131,23 @@ next start once that time has passed.
   repeat=daily
   autooff=30
   once_at=0
+  saver=10
   ```
+  (`saver=` since issue #53, §5.2.)
 * **Power-off** (button hold, or auto off): the cmd8 carries the next occurrence exactly as stock
-  (`pw_off_begin` → `sched_alarm`, one entry, the same algorithm); no schedule → 0/0/0 as in v6.14.
+  (`pw_off_begin` → `sched_alarm`, one entry, the same algorithm); no schedule → 0/0/0.
 * **Pre-arm** (addition, documented deviation): while ON (link, word 0 = 1, boot push done, write queue idle,
   not read-only) the same cmd8 is sent whenever the alarm differs from what the current MCU session last got —
   after start-up, after an MCU restart or wake, after a schedule change, and once a day when the occurrence moves
   on. Reason: on this hardware the power button's ≥ 0.8 s hold cuts the display before Meraki+ can send anything,
   so only a pre-armed alarm can survive that path (if the controller goes to sleep). No schedule and nothing
-  armed → nothing is sent (the v6.15 UART traffic is unchanged); switching off sends 0/0/0 once. Never while
+  armed → nothing is sent (the UART traffic is unchanged); switching off sends 0/0/0 once. Never while
   turning off / off.
 * **One-shot**: saved for the next hh:mm after SAVE (`once_at`); a minute after that time it switches itself off
   and is saved (toast ONE-TIME PRE-HEAT USED).
 * **After a wake**: Meraki+ cold-boots (or, if it stayed on, sees word 0 = 1 again and powers on), runs the boot
   push and re-arms the next occurrence (e.g. tomorrow) once the link is up.
-* **Display**: HOME shows a second hint line `⏰ PRE-HEAT · THU 06:30` while a pre-heat is planned (v6.17: the rows are under
+* **Display**: HOME shows a second hint line `⏰ PRE-HEAT · THU 06:30` while a pre-heat is planned (the rows are under
   *SYSTEM › SCHEDULE*, whose closed header shows the time or OFF); DIAGNOSE →
   TIME · SCHEDULE shows local time, zone + DST state, auto off + idle time, the last alarm sent (day h:m ·
   sent/acknowledged) and the next pre-heat.
@@ -158,10 +159,21 @@ steam or grind runs (`isExtractionOrSteamSwitchOn` 0x1481E0). After 10 min it sh
 `updateSleepState` 0x14827C calls `powerOff` (with the schedule alarm). Config `sleepMode` / `sleepModeSetting`
 are loaded (`model+0x54/0x55`) but never read; the setting's own table (0x1A02D0) lists 15/20/30/60 min.
 
-Meraki+: AUTO OFF is **30 min by default** (since v6.23, the stock value; v6.16–v6.22 defaulted to off) and can be
+Meraki+: AUTO OFF is **30 min by default** (the stock value) and can be
 set to off / 15 / 20 / 30 / 60 min. When on, every touch, button event and any active phase restarts the
 timer; 30 s before the end a toast warns (a touch dismisses it); then the same power-off as the button. It only
 fires when the power-off itself is allowed (link, word 0 = 1, not read-only, no SAVE in flight).
+
+Auto off and a long press of the power button use the same shutdown sequence. The UI sends the
+time/alarm frame once and waits at least 80 ms and for any earlier write to finish. Only the
+PowerOff command gets a five-second window starting at its first transmission. The UI retries
+after 150 ms and then every 500 ms until the deadline. The first matching write echo or fresh
+CRC-checked OFF status (word 0 = 0) ends retries immediately.
+
+If the UI detects activity before or between attempts, it cancels shutdown and shows the busy
+warning. If the deadline expires without confirmation, it returns to HOME with an error.
+Neither outcome plays the start jingle. The device records attempts and outcomes in
+`/tmp/merakiplus_power.log`, including whether the time/alarm frame was acknowledged.
 
 ### 5.1 Default and migration (v6.23)
 The setting lives in Meraki+'s own file `/new_customer/merakiplus/schedule` as `autooff=0|15|20|30|60`
@@ -185,10 +197,39 @@ What this means for existing installs:
   file always holds an explicit choice.
 * Nothing is migrated or rewritten by the installer; the file is only read differently.
 
+### 5.2 Screensaver (issue #53)
+Stock: the same idle counter shows the stock UI's sleep page after ~600 s (hard-coded, `SleepRefresh` 0x149268); a
+short press of the power button only wakes it ([ui-guide.md §19](ui-guide.md#19-the-power-button-v614)).
+
+Meraki+: *SYSTEM › SCHEDULE › SCREENSAVER* = off / 2 / 5 / 10 / 15 min, **10 min by default** (stock's value), saved as
+`saver=0|2|5|10|15` in the same file. Reading follows the `autooff=` rules of §5.1: no file, no line, or anything that
+is not exactly one of those values → 10 min; an explicit `saver=0` stays off. Files from before issue #53 have no
+`saver=` line → 10 min; the next SAVE of any SCHEDULE row writes it.
+
+* **The clock** is auto off's idle timer (`idle_t0`): every touch, button event, SAVE, tag and every second an
+  activity runs restarts it, and the same events wake the saver.
+* **When it shows:** ON, a page of the main view at rest — no editor, sheet, dialog, gesture, transition, SAVE in
+  flight, toast, auto off warning or error. The page underneath keeps its state and is back on wake.
+* **What wakes it:** a touch (the whole gesture is swallowed; it never reaches the page), a short press of the power
+  button, any activity (also one started at the machine), an error or a toast.
+* **With AUTO OFF on** the machine dreams of the time left: a thought bubble up-left of its display (two trail dots)
+  says *⏻ n MIN* — a power symbol, then whole minutes, rounded up. The bubble moves with the picture but does not scale. Because the countdown is on screen, auto off's 30 s warning toast is
+  **not** shown while the saver is up and does not wake it: the machine powers off from the saver, and the backlight
+  stays at the saver's level through *TURNING OFF…* (no flash of full brightness at night). It comes back with the
+  next power-on — or at once if the power-off fails. If something other than a touch wakes the saver within the
+  last 30 s (an error, another message), the warning is shown then, for the time actually left.
+* **The screen:** the backlight drops to 2 on the 1–10 BRIGHTNESS scale (or stays at the user's level if that is lower)
+  and comes back on wake (after a power-off from the saver: on the next power-on). The picture is the splash's machine (`machine.ill`), asleep: its display dark with two closed
+  eyes, three z's rising. It **breathes**: over 8 s it grows to +7 % while rising 6 px, then
+  shrinks to −7 % while sinking 6 px (scaled about its centre; always inside the round screen), so no edge sits in one
+  place. The machine, the z's and the dream bubble are one 320 × 352 px widget redrawn ~10 times a second (`--bench`:
+  ~1 ms a frame on a laptop; the display's frame time is on DIAGNOSTICS).
+* No UART frame, no config write — display only.
+
 ## 6. Safety notes
-* The power semantics of v6.14 are unchanged: the physical button's kernel cut (≥ 0.8 s) still turns the display
+* The power button semantics ([ui-guide.md §19](ui-guide.md#19-the-power-button-v614)) are unchanged: the physical button's kernel cut (≥ 0.8 s) still turns the display
   off before Meraki+ sees the hold; software power-off still sends cmd8 → 80 ms → cmd6 sub0 len2 `[0, 0]`.
-* The only new UART frame is cmd8 (the frame stock already sends); no cmd6 word changes; config writes only via
+* The only UART frame used here beyond the power frames is cmd8 (the frame stock already sends); no cmd6 word changes; config writes only via
   the TIME FORMAT / DAYLIGHT SAVING rows (the existing atomic save path).
 * Meraki+'s schedule does not appear in the stock UI and the stock UI's schedules are not used by Meraki+.
 
@@ -198,7 +239,14 @@ What this means for existing installs:
   file round trip without config writes, pre-arm / no repeat / re-arm after an MCU restart / no pre-arm in
   read-only / disarm 0/0/0, power-off with the alarm, no pre-arm while off, re-arm after the wake, one-shot use,
   auto off (warning, touch reset, activity, power-off sequence), HOME clock 12/24 h and the pre-heat hint.
-  v6.23 adds the auto off default / migration matrix (13 file contents, see §5.1), the SYSTEM row showing 30 MIN
+  The auto off default / migration matrix (13 file contents, see §5.1), the SYSTEM row showing 30 MIN
   with no file, an explicit OFF surviving a save of another row, the default being written as `autooff=30` on the
   first save, explicit OFF staying on through 61 min idle and the default powering off at 30:00 (warning at 29:30).
-* Simulator scenarios: `time_display`, `timemode_stock_parity`, `schedule_prewarm` (alarm wake end-to-end).
+* Selftest section *issue #53 the screensaver* (21 checks): the default, the idle threshold and the dim backlight,
+  nothing tappable and no frame while shown, the breath (+7 % / 6 px up, −7 % / 6 px down) and every pose (with the dream bubble, EN + DA) staying inside the
+  screen, a
+  touch waking it without reaching HOME, the power button, an activity, a toast, never over an editor, the countdown,
+  auto off from the saver (no warning toast, no wake, dim through the power-off, brightness back on power-on), the
+  late warning after a wake in the last 30 s, OFF, and the file.
+* Simulator scenarios: `time_display`, `timemode_stock_parity`, `schedule_prewarm` (alarm wake end-to-end),
+  `screensaver` (the saver, the swallowed tap, the power button).

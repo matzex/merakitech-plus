@@ -13,6 +13,10 @@ register-level chip model with one MIFARE Classic tag — src/merakiplus_nfc_fak
     7-byte UIDs, non-Classic tags, wrong key A, a tag pulled away mid-read, the model's write trap
   * the roast date record (§14): written only on command, only to block 1, only to the commanded tag + payload, only when
     blocks 1-2 are blank or ours; read back; bound to the payload; refused / interrupted writes
+  * writing a recipe (docs/presets-spec.md §6): write mode reports targets and never applies; a write happens only to the
+    commanded UID whose payload CRC is still the one shown; only the window blocks (+ the continuation of an over-long
+    payload) and block 1; read back; progress; a write cut off part-way resumes (also after a restart) and is undone
+    exactly; locked / read-only / foreign tags; malformed and refused commands; the undo store
   * key secrecy: no output of any run contains the test key (raw, hex, Base64)
   * the shipped builds contain none of the TEST build's knobs, and the source has exactly one write command (block 1)
 
@@ -27,6 +31,7 @@ import select
 import shutil
 import struct
 import subprocess
+import zlib
 import sys
 import tempfile
 import time
@@ -295,7 +300,6 @@ def t_fixtures():
             check(f"decode accepts a {f.split('.')[0]} dump", json.loads(r.stdout.decode()) == want, r.stdout.decode())
         r = run([FAKE, "decode", root.d / "nope"], root.env())
         check("decode: an unreadable file -> exit 2, no event", r.returncode == 2 and not r.stdout)
-        # no key at all: a CoffeeSense tag is reported as nokey
         (root.d / "customer/demo_v9").unlink()
         r = run([FAKE, "decode", FIX / "example.mct"], root.env())
         check("decode without any key source -> err nokey", json.loads(r.stdout.decode()).get("err") == "nokey", r.stdout.decode())
@@ -503,9 +507,9 @@ def t_daemon_tags():
 EPOCH = 18262                      # 2020-01-01 as days since 1970-01-01
 
 
-def rec(pid, day, ver=1):
+def rec(pid, day, ver=1, flags=0):
     """Meraki+'s block 1 record, built independently of the helper"""
-    b = b"MK+" + bytes([ver]) + struct.pack("<IH", int(pid, 16), day - EPOCH if day else 0) + bytes(4)
+    b = b"MK+" + bytes([ver]) + struct.pack("<IH", int(pid, 16), day - EPOCH if day else 0) + bytes([flags, 0, 0, 0])
     c = 0x6363
     for x in b:
         x ^= c & 0xFF
@@ -616,6 +620,293 @@ def t_roast():
         root.cleanup()
 
 
+def ui_json(**over):
+    """a recipe as the UI's lib_json() and the CoffeeSense writer build it: sorted names, compact, "00" for empty"""
+    d = {"bgn": "9.1.3", "bt": 93, "bw": 36, "ct": "1", "el": "1750", "f1": "Caramel", "f2": "00", "f3": "00", "gs": 16,
+         "n1": "Written Here", "n2": "Test Roaster", "o1": "Colombia", "o2": "00", "o3": "00", "pr": "3", "pw": 18.5, "rl": "3"}
+    d.update(over)
+    return json.dumps(d, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
+
+
+def payload_of(j):
+    b = base64.b64encode(gf.cbc_encrypt(gf.TEST_KEY, j))
+    return b + bytes(max(0, 320 - len(b)))
+
+
+def crc(b):
+    return f"{zlib.crc32(b[:320]):08x}"
+
+
+def t_write():
+    """docs/presets-spec.md §6: writing a recipe"""
+    root = Root()
+    uid = "3B9C11F0"
+    zero = crc(bytes(320))
+    expid = json.loads((FIX / "cases.json").read_text())["example"]["expect"]["pid"]
+    win = gf.WINDOW
+
+    def tagfile(name, src=None, payload=None, trailers=None):
+        text = (FIX / f"{src}.mct").read_text() if src else gf.mct(payload).decode()
+        ls = text.splitlines()
+        for sec, hx in (trailers or {}).items():
+            ls[sec * 5 + 4] = hx
+        f = root.d / f"{name}.mct"
+        f.write_text("\n".join(ls) + "\n")
+        return f
+
+    def put(f, **kw):
+        root.slot.write_text("" if f is None else " ".join([str(f)] + [f"{k}={v}" for k, v in kw.items()]) + "\n")
+
+    def writes():
+        return [(int(l.split()[1]), bytes.fromhex(l.split()[2])) for l in root.loglines() if l.startswith("write ")]
+
+    def final(d, n):
+        d.wait(lambda e: len([x for x in d.evs("wr") if "ok" in x]) >= n, 5)
+        w = [x for x in d.evs("wr") if "ok" in x]
+        return w[n - 1] if len(w) >= n else None
+
+    def reads_of_last_session():
+        ss = [s for s in sessions(root.loglines()) if any(l.startswith("read") for l in s)]
+        return [int(l.split()[1]) for l in ss[-1] if l.startswith("read ")] if ss else []
+
+    def tap_read(d, f):
+        """the tag as a normal tap reads it (write mode off)"""
+        n = len(d.evs("tag"))
+        d.send("wscan off")
+        put(None)
+        d.wait(lambda e: e.get("ev") == "gone" and len(d.evs("gone")) > tap_read.gone)
+        tap_read.gone = len(d.evs("gone"))
+        put(f)
+        d.wait(lambda e: len(d.evs("tag")) > n)
+        return d.evs("tag")[-1] if len(d.evs("tag")) > n else {}
+    tap_read.gone = 0
+
+    def lift(d):
+        n = len(d.evs("gone"))
+        put(None)
+        d.wait(lambda e: len(d.evs("gone")) > n)
+        tap_read.gone = len(d.evs("gone"))
+
+    try:
+        # ---- a blank tag: target, write, read back, undo
+        blank = tagfile("w_blank", src="blank")
+        root.log.write_text("")
+        d = Daemon(root, MERAKIPLUS_NFC_WQ_MS="1500")
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send(f"write {uid} {zero} 0 {ui_json().hex()}")
+        check("write outside write mode -> err mode", final(d, 1) == {"ev": "wr", "op": "recipe", "ok": 0, "err": "mode"}, str(d.evs("wr")))
+        d.send("wscan")
+        d.pump(0.15)
+        put(blank)
+        d.wait(lambda e: e.get("ev") == "target")
+        t = d.evs("target")
+        check("write mode: a blank tag -> target blank, the CRC of 320 zero bytes, sector 0 blank",
+              t and t[0] == {"ev": "target", "kind": "blank", "uid": uid, "pid": zero, "ext": "blank"}, str(t))
+        check("write mode: a target is never applied (no tag event)", not d.evs("tag"), str(d.evs("tag")))
+        want = [b for s in range(1, 7) for b in range(s * 4, s * 4 + 4)] + [28, 29, 31, 30, 1, 2]
+        check("write mode reads the window, the trailers of sectors 1..7 (access bits), block 30 and sector 0; writes nothing",
+              reads_of_last_session() == want and not writes(), str(reads_of_last_session()))
+        d.pump(0.3)
+        check("write mode: a resting target is reported once", len(d.evs("target")) == 1)
+        j = ui_json()
+        pl = payload_of(j)
+        new = crc(pl)
+        root.log.write_text("")
+        d.send(f"write {uid} {zero} 0 {j.hex()}")
+        w = final(d, 2)
+        check("write onto a blank tag -> ok, the new payload CRC, block 1 record written", w == {"ev": "wr", "op": "recipe", "ok": 1, "uid": uid, "pid": new, "rec": 1}, str(w))
+        prog = [e["n"] for e in d.evs("wr") if e.get("stage") == "write"]
+        check("progress after every one of the 20 window blocks", prog == list(range(1, 21)), str(prog))
+        ws = writes()
+        diff = [b for i, b in enumerate(win) if pl[16 * i:16 * i + 16] != bytes(16)]
+        check("written: exactly the window blocks that change, in order, with the payload; then block 1",
+              [b for b, _ in ws] == diff + [1] and all(x == pl[16 * win.index(b):16 * win.index(b) + 16] for b, x in ws[:-1]), str([b for b, _ in ws]))
+        check("block 1: version 1 record of the new payload, flag 'written by Meraki+'", ws and ws[-1][1] == rec(new, 0, flags=1), ws[-1][1].hex() if ws else "")
+        rb = [l for s in sessions(root.loglines()) for l in s]
+        last_w = max(i for i, l in enumerate(rb) if l.startswith("write ") and not l.startswith("write 1 "))
+        check("every written block is read back after the writes", sorted({int(l.split()[1]) for l in rb[last_w:] if l.startswith("read ")} & set(diff)) == sorted(diff))
+        check("write sessions end cleanly", all(clean_end(s) for s in sessions(root.loglines())))
+        d.pump(0.3)
+        check("after the write the tag rests: no new target, no second write", len(d.evs("target")) == 1 and len(writes()) == len(ws))
+        t = tap_read(d, blank)
+        check("the written tag reads like any tag: the recipe, the new CRC, our record", t.get("kind") == "cs" and t.get("pid") == new
+              and t["cs"].get("n1") == "Written Here" and t["cs"].get("pw") == 185 and t["cs"].get("n2") == "Test Roaster" and t["cs"].get("f2") == ""
+              and t.get("ext") == "ours", str(t))
+        d.send("wscan")
+        d.wait(lambda e: len(d.evs("target")) == 2)
+        t = d.evs("target")[-1]
+        check("wscan with the tag resting -> reported at once as a target, with mk (written by Meraki+)", t.get("kind") == "cs" and t.get("pid") == new and t.get("mk") == 1, str(t))
+        uf = root.d / "new_customer/merakiplus/nfc-undo"
+        check("undo store: written before the tag, mode 0600", uf.exists() and (uf.stat().st_mode & 0o777) == 0o600)
+        OUTPUTS.append(uf.read_bytes() if uf.exists() else b"")
+        root.log.write_text("")
+        d.send(f"undo {uid} {new}")
+        w = final(d, 3)
+        check("undo -> ok, back to the CRC of the blank tag", w == {"ev": "wr", "op": "undo", "ok": 1, "uid": uid, "pid": zero, "rec": 1}, str(w))
+        ws = writes()
+        check("undo writes back zeros to exactly those blocks, then block 1 as it was (blank)", [b for b, _ in ws] == diff + [1] and all(x == bytes(16) for _, x in ws), str([b for b, _ in ws]))
+        d.send(f"undo {uid} {new}")
+        check("a second undo -> err noundo (one undo per write)", final(d, 4) == {"ev": "wr", "op": "undo", "ok": 0, "err": "noundo"}, str(d.evs("wr")[-1:]))
+        # ---- another recipe on the tag: bound to the content shown
+        lift(d)
+        ex = tagfile("w_example", src="example")
+        d.send("wscan")
+        n = len(d.evs("target"))
+        put(ex)
+        d.wait(lambda e: len(d.evs("target")) > n)
+        t = d.evs("target")[-1]
+        check("another recipe -> target cs with its fields and CRC, no mk", t.get("kind") == "cs" and t.get("pid") == expid and "mk" not in t and t["cs"].get("n1") == "Example Coffee", str(t))
+        root.log.write_text("")
+        n = len(d.evs("target"))
+        d.send(f"write {uid} {zero} 0 {j.hex()}")
+        w = final(d, 5)
+        check("a write whose expected CRC is not the tag's -> err changed, nothing written, the tag reported again",
+              w == {"ev": "wr", "op": "recipe", "ok": 0, "err": "changed"} and not writes() and len(d.evs("target")) == n + 1, str(w))
+        d.send(f"write {uid} {expid} 20789 {j.hex()}")
+        w = final(d, 6)
+        check("... with the CRC shown -> ok", w and w.get("ok") == 1 and w.get("pid") == new, str(w))
+        check("... block 1 record carries the entry's roast date", writes() and writes()[-1] == (1, rec(new, 20789, flags=1)))
+        d.send(f"undo {uid} {new}")
+        w = final(d, 7)
+        check("undo -> the roaster's recipe again, byte for byte (CRC)", w and w.get("ok") == 1 and w.get("pid") == expid, str(w))
+        t = tap_read(d, ex)
+        check("... and a tap reads the original recipe and a blank sector 0", t.get("pid") == expid and t.get("ext") == "blank" and t["cs"].get("n1") == "Example Coffee", str(t))
+        rc = d.close()
+        check("daemon exit 0, never the write trap", rc == 0 and "WRITE-CLASS" not in "\n".join(root.loglines()))
+
+        # ---- a write cut off part-way: moved, resumes on return; across a restart; undo restores the original
+        tear = tagfile("w_tear", src="example")
+        root.log.write_text("")
+        d = Daemon(root, MERAKIPLUS_NFC_WQ_MS="3000")
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send("wscan")
+        put(tear, tear_after="5")
+        d.wait(lambda e: e.get("ev") == "target")
+        d.send(f"write {uid} {expid} 0 {j.hex()}")
+        d.wait(lambda e: e.get("stage") == "moved")
+        d.pump(0.2)
+        check("a write cut off after 5 blocks -> stage moved, no outcome yet", any(e.get("stage") == "moved" for e in d.evs("wr")) and not [x for x in d.evs("wr") if "ok" in x]
+              and len(writes()) == 5,
+              str(d.evs("wr")[-3:]))
+        n = len(d.evs("target"))
+        put(tear)
+        w = final(d, 1)
+        check("... the tag back -> the write resumes onto the half-written tag and completes", w and w.get("ok") == 1 and w.get("pid") == new, str(w))
+        check("... reported as data (not a recipe) when it came back half-written", any(e.get("kind") == "data" for e in d.evs("target")[n:]), str(d.evs("target")[n:]))
+        d.send(f"undo {uid} {new}")
+        w = final(d, 2)
+        check("... undo restores the original recipe, not the half-written state", w and w.get("pid") == expid, str(w))
+        d.close()
+        # restart: a write cut off, the helper (UI) restarts, the UI finishes it (expect = the half-written CRC)
+        tear2 = tagfile("w_tear2", src="example")
+        d = Daemon(root)
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send("wscan")
+        put(tear2, tear_after="7", persist="1")
+        d.wait(lambda e: e.get("ev") == "target")
+        d.send(f"write {uid} {expid} 0 {j.hex()}")
+        d.wait(lambda e: e.get("stage") == "moved")
+        d.close()
+        d = Daemon(root)
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send("wscan")
+        put(tear2, persist="1")
+        d.wait(lambda e: e.get("ev") == "target")
+        t = d.evs("target")[-1]
+        check("after a restart the half-written tag reads as data", t.get("kind") == "data", str(t))
+        d.send(f"write {uid} {t.get('pid')} 0 {j.hex()}")
+        w = final(d, 1)
+        check("... finishing it -> ok", w and w.get("ok") == 1 and w.get("pid") == new, str(w))
+        d.send(f"undo {uid} {new}")
+        w = final(d, 2)
+        check("... and undo still restores the roaster's original (the store kept it)", w and w.get("pid") == expid, str(w))
+        d.close()
+
+        # ---- refused tags
+        d = Daemon(root, MERAKIPLUS_NFC_WQ_MS="1500")
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send("wscan")
+        cases = (("w_lock", dict(trailers={3: "FFFFFFFFFFFFFE178069FFFFFFFFFFFF"}), {}, "locked", "locked", "access bits: a window block written with key B only"),
+                 ("w_keya", {}, {"keya": "A0A1A2A3A4A5"}, "locked", "locked", "another key A"),
+                 ("w_ro", {}, {"ro": "1"}, "cs", "ro", "write-protected"),
+                 ("w_other", {}, {"sak": "00"}, "other", "type", "not MIFARE Classic"),
+                 ("w_wrong", {"src": "wrong_key"}, {}, "data", None, "a payload under another key"))
+        for name, mk, knobs, kind, err, what in cases:
+            lift(d) if d.evs("target") else None
+            f = tagfile(name, src=mk.get("src", "example"), trailers=mk.get("trailers"))
+            n = len(d.evs("target"))
+            root.log.write_text("")
+            put(f, **knobs)
+            d.wait(lambda e: len(d.evs("target")) > n)
+            t = d.evs("target")[-1] if len(d.evs("target")) > n else {}
+            check(f"target {what} -> kind {kind}", t.get("kind") == kind, str(t))
+            if err:
+                k = len([x for x in d.evs("wr") if "ok" in x])
+                d.send(f"write {uid} {t.get('pid', expid)} 0 {j.hex()}")
+                w = final(d, k + 1)
+                check(f"write to a tag with {what} -> err {err}, nothing written", w == {"ev": "wr", "op": "recipe", "ok": 0, "err": err} and not writes(), f"{w} {writes()[:2]}")
+        lift(d)
+        # ---- commands
+        k = len([x for x in d.evs("wr") if "ok" in x])
+        bad = (f"write {uid} {zero} 0 {j.hex()}x", f"write {uid[:6]} {zero} 0 {j.hex()}", f"write {uid} {zero[:6]} 0 {j.hex()}", f"write {uid} {zero} -1 {j.hex()}",
+               f"write {uid} {zero} 0 {j.hex()[:-1]}", f"write {uid} {zero} 0", "undo 3B9C11F0", "undo x 00000000")
+        for c in bad:
+            d.send(c)
+        d.pump(0.3)
+        ws = [x for x in d.evs("wr") if "ok" in x][k:]
+        check("malformed write / undo commands -> err cmd each, nothing pending", len(ws) == len(bad) and all(x.get("err") == "cmd" for x in ws), str(ws))
+        d.send(f"write {uid} {zero} 0 {json.dumps({'n1': 'x'}).encode().hex()}")
+        check("a recipe without the 17 names -> err json", final(d, k + len(bad) + 1).get("err") == "json")
+        big = ui_json(n1="X" * 200)
+        d.send(f"write {uid} {zero} 0 {big.hex()}")
+        check(f"a {len(big)}-byte recipe (> 239) -> err big", final(d, k + len(bad) + 2).get("err") == "big")
+        d.send(f"write {uid} {zero} 0 {j.hex()}")
+        t0 = time.time()
+        w = final(d, k + len(bad) + 3)
+        check("a write whose tag never comes -> err timeout (60 s; 1.5 s in this test)", w and w.get("err") == "timeout" and time.time() - t0 > 1.2, str(w))
+        d.send(f"write {uid} {zero} 0 {j.hex()}")
+        d.send("wscan off")
+        d.send("wscan")
+        root.log.write_text("")
+        put(blank)
+        d.wait(lambda e: len(d.evs("target")) > 0 and d.evs("target")[-1].get("kind") == "blank")
+        d.pump(0.4)
+        check("wscan off drops a pending write: the tag arriving later is not written", not writes() and len([x for x in d.evs("wr") if "ok" in x]) == k + len(bad) + 3)
+        rc = d.close()
+        check("daemon exit 0, never the write trap", rc == 0 and "WRITE-CLASS" not in "\n".join(root.loglines()))
+
+        # ---- an over-long payload (344 Base64 bytes, a generator's): its continuation in blocks 30 and 32 is cleared, and restored by undo
+        longp = base64.b64encode(gf.cbc_encrypt(gf.TEST_KEY, b"{" + b" " * 250 + b"}"))
+        lp = tagfile("w_long", payload=longp)
+        root.log.write_text("")
+        d = Daemon(root)
+        d.wait(lambda e: e.get("ev") == "ready")
+        d.send("poll on")
+        d.send("wscan")
+        put(lp)
+        d.wait(lambda e: e.get("ev") == "target")
+        t = d.evs("target")[-1]
+        d.send(f"write {uid} {t.get('pid')} 0 {j.hex()}")
+        w = final(d, 1)
+        ws = dict(writes())
+        check(f"{len(longp)}-byte payload: written, blocks 30 and 32 cleared, nothing past them", w and w.get("ok") == 1 and ws.get(30) == bytes(16) and ws.get(32) == bytes(16)
+              and not any(b > 32 for b in ws), f"{w} {sorted(ws)}")
+        root.log.write_text("")
+        d.send(f"undo {uid} {new}")
+        w = final(d, 2)
+        ws = dict(writes())
+        check("... undo puts the continuation back", w and w.get("ok") == 1 and ws.get(30) == longp[320:336] and ws.get(32) == longp[336:344] + bytes(8), f"{w} {sorted(ws)}")
+        rc = d.close()
+        check("daemon exit 0, every session clean, never the write trap", rc == 0 and all(clean_end(s) for s in sessions(root.loglines())) and "WRITE-CLASS" not in "\n".join(root.loglines()))
+    finally:
+        root.cleanup()
+
+
 def t_guard():
     root = Root()
     try:
@@ -711,13 +1002,21 @@ def t_static():
     src = (ROOT / "src/merakiplus_nfc.c").read_text()
     body = src[src.index("* bus. Register-addressed"):src.index("* exclusivity guard")]     # the reader driver
     hits = re.findall(r"0x(?:A0|A2|C0|C1|C2|B0)\b", body, re.I)
-    check("helper source has exactly one write command byte: 0xA0, with the block number as a constant (block 1)",
-          hits == ["0xA0"] and "static const uint8_t cmd[2]={0xA0,EXT_BLK};" in body and len(re.findall(r"#define EXT_BLK +1\n", src)) == 1, str(hits))
-    check("the write function has one caller, behind the UID + payload + blank-or-ours checks", len(re.findall(r"\bext_put\(", body)) == 2)
+    check("helper source has exactly one write command byte: 0xA0, in blk_write, behind the block table",
+          hits == ["0xA0"] and re.search(r"static int blk_write\(int blk,const uint8_t d\[16\]\)\{\n    if\(!wr_allowed\(blk\)\) return PC_ERR;\n    const uint8_t cmd\[2\]=\{0xA0,\(uint8_t\)blk\};", body)
+          and len(re.findall(r"#define EXT_BLK +1\n", src)) == 1, str(hits))
+    m = re.search(r"static const uint8_t WR_BLOCKS\[WR_N\]=\{([^}]*)\};", body)
+    blocks = [1 if x.strip() == "EXT_BLK" else int(x) for x in m.group(1).split(",")] if m else []
+    check("the block table: block 1, the 20 window blocks, 30 and 32..34 — no block 0, no trailer",
+          blocks == [1] + gf.WINDOW + [30, 32, 33, 34] and "if(blk<=0||blk%4==3) return 0;" in body, str(blocks))
+    check("blk_write has two callers: the block 1 record and the recipe writer", len(re.findall(r"\bblk_write\(", body)) == 3)
+    check("the block 1 record has two callers: the roast date (UID + payload + blank-or-ours) and a recipe write", len(re.findall(r"\bext_put\(", body)) == 3)
+    check("a recipe write happens only for the commanded tag (wq_match) and its shown CRC (expect)",
+          "if(wq_match(t)) w_run(t,&r);" in body and "if(t->pid!=WQ.expect){ wq_end(\"changed\"); return; }" in body)
     check("no other write function (PcdWrite/mf_write/ntag_write)", not re.search(r"(?i)pcdwrite|mf_?write|ntag_?write|write_block", body))
     check("gpio is never opened for writing", not re.search(r"gpio[^\n]*O_(?:WR|RDWR)", src) and "GPIO0_VALUE),O_RDONLY" in src.replace(" ", ""))
     knobs = (b"MERAKIPLUS_NFC_ROOT", b"MERAKIPLUS_NFC_TAG", b"MERAKIPLUS_NFC_LOG", b"MERAKIPLUS_NFC_FAKE", b"MERAKIPLUS_NFC_TICK_MS",
-             b"fake-raw", b"WRITE-CLASS")
+             b"MERAKIPLUS_NFC_WQ_MS", b"fake-raw", b"WRITE-CLASS", b"persist=1")
     for b in (HOST, ARM):
         if b.exists():
             data = b.read_bytes()
@@ -744,7 +1043,7 @@ def main():
         if not b.exists():
             print(f"test_nfc.py: {b.relative_to(ROOT)} missing — run ./build.sh host first")
             return 2
-    for t in (t_selftest, t_fixtures, t_keyprovider, t_daemon_basic, t_daemon_first_tap, t_daemon_tags, t_roast, t_guard, t_lifecycle, t_static, t_secrecy):
+    for t in (t_selftest, t_fixtures, t_keyprovider, t_daemon_basic, t_daemon_first_tap, t_daemon_tags, t_roast, t_write, t_guard, t_lifecycle, t_static, t_secrecy):
         if VERBOSE:
             print(f"== {t.__name__}")
         t()

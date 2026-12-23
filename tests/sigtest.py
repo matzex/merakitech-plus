@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import merakiplus as mp     # noqa: E402
 import sign_release as sr   # noqa: E402
+import make_pyz             # noqa: E402
 
 # the release assets of a published version (.github/workflows/release.yml `files` + the two sum files)
 BIN_ASSETS = ["merakiplus", "merakiplus_snd", "merakiplus_upd", "merakiplus_nfc", "merakiplus_boot", "switcher", "grab_shim.so",
@@ -47,9 +48,10 @@ def make_dist(d, tweak=None):
             shutil.copy(ROOT / "build" / n, d / n)
     for n in AUDIO_ASSETS:
         shutil.copy(ROOT / "audio" / n, d / n)
-    (d / "notes.txt").write_text("Signed test release\n")          # OTA phase 3: the display's ultrashort notes
+    (d / "notes.txt").write_text("Signed test release\n")          # the display's ultrashort notes
     shutil.copy(ROOT / sr.NOTICES, d / sr.NOTICES)                  # the third-party notices (release.yml)
-    files = [n for n in BIN_ASSETS + AUDIO_ASSETS + ["notes.txt", sr.NOTICES] if (d / n).is_file()]
+    make_pyz.build(d / sr.PYZ)                                      # the one-file installer (release.yml)
+    files = [n for n in BIN_ASSETS + AUDIO_ASSETS + ["notes.txt", sr.NOTICES, sr.PYZ] if (d / n).is_file()]
     if tweak:
         tweak(d)
     (d / "MD5SUMS").write_text("".join(f"{hashlib.md5((d / n).read_bytes()).hexdigest()}  {n}\n" for n in files))

@@ -1,0 +1,234 @@
+{
+  "name": "wifi_first_setup",
+  "description": "SYSTEM › WI-FI with NO network saved (config.json after stock's factory reset) on a cold Meraki+ boot (no wlan0, no supplicant): nothing is started until SET UP; the list then starts Wi-Fi only to scan (the init script, wpa_supplicant with a conf without a network, no udhcpc; STARTING WI-FI …), shows the 7 networks in range, and CONNECT on an open network writes config.json, RECONFIGUREs that same supplicant (no second start) and gets an address — UP.",
+  "duration_s": 23,
+  "ui_only": true,
+  "ui_env": {
+    "MERAKIPLUS_SIM_NET": "cold"
+  },
+  "config": {
+    "ssid": "",
+    "password": ""
+  },
+  "events": [
+    {
+      "t": 1.5,
+      "target": "ui",
+      "cmd": "page",
+      "name": "wifi"
+    },
+    {
+      "t": 2.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "not-set"
+    },
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 3.8,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "starting"
+    },
+    {
+      "t": 10,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "list"
+    },
+    {
+      "t": 10.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "net_2",
+      "ms": 90
+    },
+    {
+      "t": 11.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "connect-to"
+    },
+    {
+      "t": 12,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 21,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "connected"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 2.5,
+      "window": 0.6,
+      "equals": "wifi"
+    },
+    {
+      "kind": "state",
+      "path": "shown.status",
+      "t": 2.5,
+      "window": 0.6,
+      "contains": "NO NETWORK SAVED"
+    },
+    {
+      "kind": "state",
+      "path": "net.init_runs",
+      "t": 2.5,
+      "window": 0.6,
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "net.wpa_starts",
+      "t": 2.5,
+      "window": 0.6,
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 3.8,
+      "window": 0.6,
+      "equals": "wifi_list"
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.nowpa",
+      "t": 3.8,
+      "window": 0.3,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "net.init_runs",
+      "t": 6,
+      "window": 1.5,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "wifi.list.n",
+      "t": 10,
+      "window": 0.6,
+      "equals": 7
+    },
+    {
+      "kind": "state",
+      "path": "net.wpa_starts",
+      "t": 10,
+      "window": 0.6,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "net.dhcp_starts",
+      "t": 10,
+      "window": 0.6,
+      "equals": 0
+    },
+    {
+      "kind": "state",
+      "path": "net.state",
+      "t": 10,
+      "window": 0.6,
+      "equals": "off"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 11.5,
+      "window": 0.6,
+      "equals": "wifi_connect"
+    },
+    {
+      "kind": "state",
+      "path": "shown.status",
+      "t": 11.5,
+      "window": 0.6,
+      "contains": "OPEN NETWORK"
+    },
+    {
+      "kind": "config",
+      "field": "ssid",
+      "t": 12.6,
+      "value": "TestNet"
+    },
+    {
+      "kind": "config",
+      "field": "password",
+      "t": 12.6,
+      "value": ""
+    },
+    {
+      "kind": "config",
+      "field": "wifionoff",
+      "t": 12.6,
+      "value": 1
+    },
+    {
+      "kind": "state",
+      "path": "wifi.reconfigures",
+      "t": 12.8,
+      "window": 0.6,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "net.wpa_starts",
+      "t0": 3,
+      "t1": 23,
+      "mode": "all",
+      "max": 1
+    },
+    {
+      "kind": "state",
+      "path": "net.dhcp_starts",
+      "t": 21,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "net.state",
+      "t": 21,
+      "window": 0.8,
+      "equals": "up"
+    },
+    {
+      "kind": "state",
+      "path": "wifi.status",
+      "t": 21,
+      "window": 0.8,
+      "contains": "CONNECTED"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 0.5,
+      "t1": 23,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    }
+  ]
+}

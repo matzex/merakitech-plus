@@ -1,0 +1,324 @@
+{
+  "name": "presets_edit",
+  "description": "PRESETS editor (docs/presets-spec.md §7): a collected recipe opens on its own page; the name opens the keyboard with the caret at the end (⌫ removes a letter, keys type, DONE saves); the yield tile opens a number (+ twice = 38 g, SAVE); DETAILS › ROAST is a pick list (a choice saves and goes back). Every edit is saved to the library at once; the applied recipe, the controller and config.json are never touched.",
+  "duration_s": 24,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 0.5,
+      "target": "sim",
+      "event": {
+        "type": "set_reg",
+        "word": 37,
+        "value": 12
+      }
+    },
+    {
+      "t": 1,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"ready\",\"chip\":\"0x92\",\"key\":\"stock\"}"
+    },
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "nfc",
+      "line": "{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"3B9C11F0\",\"pid\":\"11111111\",\"cs\":{\"gs\":12,\"pw\":188,\"bt\":93,\"bw\":36,\"n1\":\"Example Coffee\",\"n2\":\"Example Roaster\",\"o1\":\"Colombia\",\"o2\":\"\",\"o3\":\"\",\"f1\":\"Cocoa\",\"f2\":\"Cherry\",\"f3\":\"\",\"el\":\"1200\",\"pr\":\"3\",\"ct\":\"1\",\"rl\":\"3\",\"bgn\":\"1.1.1\"}}"
+    },
+    {
+      "t": 5,
+      "target": "ui",
+      "cmd": "page",
+      "name": "presets"
+    },
+    {
+      "t": 6,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "bean_0",
+      "ms": 90
+    },
+    {
+      "t": 7.2,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "name",
+      "ms": 90
+    },
+    {
+      "t": 8.2,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "keyboard-selected"
+    },
+    {
+      "t": 8.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "key_bs",
+      "ms": 90
+    },
+    {
+      "t": 9.2,
+      "target": "ui",
+      "cmd": "kbd",
+      "text": "HOUSE BLEN",
+      "clear": true
+    },
+    {
+      "t": 9.6,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "key_D",
+      "ms": 90
+    },
+    {
+      "t": 9.9,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "keyboard-typed"
+    },
+    {
+      "t": 10.3,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "key_done",
+      "ms": 90
+    },
+    {
+      "t": 11.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "tile_yield",
+      "ms": 90
+    },
+    {
+      "t": 12.6,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "plus",
+      "ms": 90
+    },
+    {
+      "t": 13.2,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "plus",
+      "ms": 90
+    },
+    {
+      "t": 13.8,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "number"
+    },
+    {
+      "t": 14.4,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 16,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "details",
+      "ms": 90
+    },
+    {
+      "t": 17.2,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "rl",
+      "ms": 90
+    },
+    {
+      "t": 18.2,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "pick-roast"
+    },
+    {
+      "t": 18.6,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "opt_5",
+      "ms": 90
+    },
+    {
+      "t": 19.8,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "details-after"
+    },
+    {
+      "t": 20.4,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "back",
+      "ms": 90
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 7,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t": 8.2,
+      "window": 0.8,
+      "equals": "kbd"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.sel",
+      "t": 8.2,
+      "window": 0.8,
+      "equals": false
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.text",
+      "t": 8.2,
+      "window": 0.8,
+      "equals": "EXAMPLE COFFEE"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.text",
+      "t": 9.0,
+      "window": 0.2,
+      "equals": "EXAMPLE COFFE"
+    },
+    {
+      "kind": "state",
+      "path": "shown.kbd.text",
+      "t": 9.9,
+      "window": 0.25,
+      "equals": "HOUSE BLEND"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 11,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 11,
+      "window": 0.8,
+      "contains": "'name': 'HOUSE BLEND'"
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 11,
+      "window": 0.8,
+      "contains": "'src': 'edit'"
+    },
+    {
+      "kind": "state",
+      "path": "shown.number.value",
+      "t": 13.8,
+      "window": 0.8,
+      "equals": 38
+    },
+    {
+      "kind": "state",
+      "path": "shown.number.was",
+      "t": 13.8,
+      "window": 0.8,
+      "equals": 36
+    },
+    {
+      "kind": "state",
+      "path": "lib.list",
+      "t": 15.5,
+      "window": 0.8,
+      "contains": "'bw': 38"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 15.5,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 18.2,
+      "window": 0.8,
+      "equals": "pick"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 19.8,
+      "window": 0.8,
+      "equals": "pdet"
+    },
+    {
+      "kind": "state",
+      "path": "page",
+      "t": 21.5,
+      "window": 0.8,
+      "equals": "pcard"
+    },
+    {
+      "kind": "state",
+      "path": "lib.n",
+      "t": 21.5,
+      "window": 0.8,
+      "equals": 1
+    },
+    {
+      "kind": "state",
+      "path": "lib.open.writable",
+      "t": 21.5,
+      "window": 0.8,
+      "equals": true
+    },
+    {
+      "kind": "state",
+      "path": "nfc.layer.name",
+      "t": 21.5,
+      "window": 0.8,
+      "equals": "EXAMPLE COFFEE"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "t0": 5,
+      "t1": 23,
+      "except_subs": [
+        0,
+        1,
+        112
+      ]
+    },
+    {
+      "kind": "state",
+      "path": "config_writes",
+      "t": 23,
+      "window": 0.8,
+      "equals": 0
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_calib"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_reboot"
+    }
+  ]
+}

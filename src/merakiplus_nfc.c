@@ -3,21 +3,27 @@
  * A small helper process, started by the UI (merakiplus) from its release directory. It owns everything that touches
  * the NFC reader and everything that touches the payload key; the UI only ever receives decoded, normalized fields.
  *
- *   merakiplus (UI) --stdin: "poll on|off", "roast …", "diag", "quit"--> merakiplus_nfc --/dev/i2c-1 @0x3F--> reader <-> tag
- *                   <--stdout: one JSON event per line------
+ *   merakiplus (UI) --stdin: "poll on|off", "roast …", "wscan [off]", "write …", "undo …", "diag", "quit"--> merakiplus_nfc
+ *                   <--stdout: one JSON event per line------                                       --/dev/i2c-1 @0x3F--> reader <-> tag
  *
  *   merakiplus_nfc              daemon (above). Starts with polling OFF.
  *   merakiplus_nfc keycheck     runs the key provider only: {"ev":"key","key":"stock|vendor|file|none"}; exit 0 = a key
  *   merakiplus_nfc decode FILE  decodes a .mct dump, a 1024-byte raw dump or the 320-byte payload like a tap would
- *   merakiplus_nfc --selftest   AES / Base64 / JSON / normalization / ELF key-provider unit tests
+ *   merakiplus_nfc --selftest   AES / Base64 / JSON / normalization / payload building / ELF key-provider unit tests
  *
- * ONE WRITE. The recipe (sectors 1..15) is only ever read. The one thing this program can write is Meraki+'s own 16-byte
- * record in block 1 (sector 0, never read or written by the stock UI or the CoffeeSense writer; §14): the roast date, and
- * only after the UI's "roast" command, i.e. a tap on SAVE. ext_put() has the block number as a constant; it runs only on
- * the tag with the commanded UID and payload, and only when blocks 1 and 2 are blank or block 1 already holds our record
- * (a MAD or anything else is left alone). The write is read back. There is no Ultralight write, no value-block command, no
- * trailer update and no key change; tests/test_nfc.py runs the driver against a chip model that aborts on any write
- * command other than "block 1, authenticated to sector 0".
+ * WRITES. A tap only reads. This program writes a tag in exactly two cases, both on an explicit UI command:
+ *   - "roast": Meraki+'s own 16-byte record in block 1 (sector 0, never used by the stock UI or the CoffeeSense writer;
+ *     nfc-plan §14), after a tap on SAVE — only to the tag with the commanded UID and payload, and only when blocks 1 and 2
+ *     are blank or block 1 already holds our record (a MAD or anything else is left alone);
+ *   - "write" / "undo" (docs/presets-spec.md §6), from the PRESETS write screen after the owner chose the tag: a recipe in
+ *     the stock format, into the 20 data blocks of the stock read window — only to the tag with the commanded UID, only
+ *     while its payload CRC is the one the UI showed (re-read in the same session immediately before the first block),
+ *     only when the sector trailers let key A write those blocks. What a write replaced is kept (undo store) so it can
+ *     be put back exactly.
+ * Every block write goes through blk_write() and its compile-time table: block 1, the window blocks, and 30/32..34 (only
+ * to clear the continuation of an over-long payload). Block 0, sector trailers (keys, access bits), value-block commands
+ * and Ultralight writes have no path. Everything written is read back. tests/test_nfc.py runs the driver against a chip
+ * model that aborts on any other write.
  *
  * KEY. The CoffeeSense payload key is not in this repository and never will be. It is looked up at run time, by symbol
  * name, in the stock program that is already on the owner's machine (§6.2), kept in this process's memory only and
@@ -118,6 +124,28 @@ static void aes_decrypt_block(const AesKey*k,const uint8_t in[16],uint8_t out[16
     }
     memcpy(out,s,16); wipe(s,16); wipe(t,16);
 }
+/* encryption: only for building a payload the UI asked to write (docs/presets-spec.md §6.1) */
+static void aes_encrypt_block(const AesKey*k,const uint8_t in[16],uint8_t out[16]){
+    uint8_t s[16],t[16]; for(int i=0;i<16;i++) s[i]=(uint8_t)(in[i]^k->rk[i]);
+    for(int r=1;r<=10;r++){
+        for(int c=0;c<4;c++) for(int row=0;row<4;row++) t[c*4+row]=SB[s[((c+row)%4)*4+row]];                /* SubBytes + ShiftRows */
+        if(r<10) for(int c=0;c<4;c++){                                                                         /* MixColumns */
+            uint8_t a0=t[c*4],a1=t[c*4+1],a2=t[c*4+2],a3=t[c*4+3];
+            t[c*4]  =(uint8_t)(gmul(a0,2)^gmul(a1,3)^a2^a3);
+            t[c*4+1]=(uint8_t)(a0^gmul(a1,2)^gmul(a2,3)^a3);
+            t[c*4+2]=(uint8_t)(a0^a1^gmul(a2,2)^gmul(a3,3));
+            t[c*4+3]=(uint8_t)(gmul(a0,3)^a1^a2^gmul(a3,2));
+        }
+        for(int i=0;i<16;i++) s[i]=(uint8_t)(t[i]^k->rk[r*16+i]);                                            /* AddRoundKey */
+    }
+    memcpy(out,s,16); wipe(s,16); wipe(t,16);
+}
+/* in: n bytes (a multiple of 16, already padded) */
+static void aes_cbc_encrypt(const AesKey*k,const uint8_t iv[16],const uint8_t*in,size_t n,uint8_t*out){
+    uint8_t prev[16],x[16]; memcpy(prev,iv,16);
+    for(size_t o=0;o+16<=n;o+=16){ for(int i=0;i<16;i++) x[i]=(uint8_t)(in[o+i]^prev[i]); aes_encrypt_block(k,x,out+o); memcpy(prev,out+o,16); }
+    wipe(prev,16); wipe(x,16);
+}
 static void aes_cbc_decrypt(const AesKey*k,const uint8_t iv[16],const uint8_t*in,size_t n,uint8_t*out){
     uint8_t prev[16],cur[16]; memcpy(prev,iv,16);
     for(size_t o=0;o+16<=n;o+=16){
@@ -153,6 +181,15 @@ static int b64_decode(const char*s,size_t n,uint8_t*out,size_t cap){
         for(int j=0;j<3-pad;j++){ if(o>=cap) return -1; out[o++]=b[j]; }
     }
     return (int)o;
+}
+static size_t b64_encode(const uint8_t*d,size_t n,char*o){         /* o: room for 4*ceil(n/3) bytes, not terminated */
+    static const char A[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t k=0;
+    for(size_t i=0;i<n;i+=3){
+        uint32_t w=(uint32_t)d[i]<<16|(i+1<n?(uint32_t)d[i+1]<<8:0)|(i+2<n?d[i+2]:0);
+        o[k++]=A[w>>18&63]; o[k++]=A[w>>12&63]; o[k++]=i+1<n?A[w>>6&63]:'='; o[k++]=i+2<n?A[w&63]:'=';
+    }
+    return k;
 }
 static uint32_t crc32_ieee(const uint8_t*d,size_t n){
     uint32_t c=0xFFFFFFFFu; for(size_t i=0;i<n;i++){ c^=d[i]; for(int k=0;k<8;k++) c=(c>>1)^(0xEDB88320u&(0u-(c&1))); } return ~c;
@@ -208,7 +245,7 @@ static int utf8_valid(const uint8_t*s,int n){
     }
     return 1;
 }
-/* a JSON string at *pp (after the opening quote) -> v (JT_STR). Returns 0 on a syntax error. */
+/* a JSON string at *pp (after the opening quote) -> decoded bytes in o, length in *olen. Returns 0 on a syntax error. */
 static int js_string(const char**pp,const char*e,char*o,int cap,int*olen){
     const char*p=*pp; int n=0;
     while(p<e&&*p!='"'){
@@ -359,7 +396,7 @@ static int elf_find_key(const uint8_t*d,size_t n,uint8_t out[16]){
         else if(typ==2&&!strcmp(name,"app_nfc_thread")) fthr=1;
         else if(!strcmp(name,"key")||!strcmp(name,"iv")){
             int isk=name[0]=='k';
-            if(typ!=1) continue;                                                  /* only data objects */
+            if(typ!=1) continue;
             if(sz!=16) return EK_SIZE;
             if((isk&&kv>=0&&kv!=val)||(!isk&&iv>=0&&iv!=val)) return EK_DUP;
             if(isk){ kv=val; kx=ndx; } else { iv=val; ivx=ndx; }
@@ -439,6 +476,29 @@ static int cs_decode(const uint8_t raw[PAYLOAD_N],CsNorm*out){
     return DE_OK;
 }
 
+/* building a payload (docs/presets-spec.md §6.1): the UI's JSON -> AES-128-CBC with PKCS#7 under the same key -> Base64,
+ * zero padded to the 320-byte window. The JSON must be a complete CoffeeSense object (all 17 names, valid UTF-8, no
+ * control bytes) of at most 239 bytes, and the result must decode back like a tap would. */
+#define JSON_MAX 239
+enum { MP_OK=0, MP_BIG, MP_JSON, MP_NOKEY };
+static const char*const MP_NAME[4]={"ok","big","json","nokey"};
+static int cs_build(const char*js,size_t n,uint8_t out[PAYLOAD_N]){
+    if(n==0||n>JSON_MAX) return MP_BIG;
+    for(size_t i=0;i<n;i++) if((uint8_t)js[i]<0x20||js[i]==0x7F) return MP_JSON;
+    if(!utf8_valid((const uint8_t*)js,(int)n)) return MP_JSON;
+    CsRaw r; int pr=cs_parse(js,n,&r); wipe(&r,sizeof r);
+    if(pr) return MP_JSON;
+    if(K.src==KS_NONE) return MP_NOKEY;
+    uint8_t pt[JSON_MAX+1], ct[JSON_MAX+1]; size_t pn=(n/16+1)*16;
+    memcpy(pt,js,n); memset(pt+n,(int)(pn-n),pn-n);
+    aes_cbc_encrypt(&K.ek,K.iv,pt,pn,ct);
+    memset(out,0,PAYLOAD_N); b64_encode(ct,pn,(char*)out);
+    wipe(pt,sizeof pt); wipe(ct,sizeof ct);
+    CsNorm c; int de=cs_decode(out,&c); wipe(&c,sizeof c);
+    if(de!=DE_OK){ memset(out,0,PAYLOAD_N); return MP_JSON; }
+    return MP_OK;
+}
+
 /* ---- events: one JSON object per line on stdout ---- */
 static void emit(const char*fmt,...){
     char b[2048]; va_list a; va_start(a,fmt); int n=vsnprintf(b,sizeof b-2,fmt,a); va_end(a);
@@ -450,10 +510,11 @@ static void jstr(char*o,size_t cap,const char*s){       /* JSON string body: onl
     size_t n=0; for(;*s&&n+3<cap;s++){ if(*s=='"'||*s=='\\') o[n++]='\\'; o[n++]=*s; } o[n]=0;
 }
 /* rest=1: the tag was already on the reader at the helper's first poll (resting at start, nfc-plan §5.7), not a tap */
-static void emit_cs(const char*uid,uint32_t pid,const CsNorm*c,int rest,const char*ext,int rd){   /* ext: sector 0 (NULL = not read); rd: our roast date, unix day */
-    char b[1600], x[40]=""; size_t n=0;
-    if(ext) snprintf(x,sizeof x,rd>0?"\"ext\":\"%s\",\"rd\":%d,":"\"ext\":\"%s\",",ext,rd);
-    n+=(size_t)snprintf(b+n,sizeof b-n,"{\"ev\":\"tag\",\"kind\":\"cs\",\"uid\":\"%s\",\"pid\":\"%08x\",%s%s\"cs\":{",uid,pid,rest?"\"rest\":1,":"",x);
+/* ev: "tag" (a tap) or "target" (write mode, docs/presets-spec.md §6.4); mk: block 1 says Meraki+ wrote this payload */
+static void emit_cs(const char*ev,const char*uid,uint32_t pid,const CsNorm*c,int rest,const char*ext,int rd,int mk){   /* ext: sector 0 (NULL = not read); rd: our roast date, unix day */
+    char b[1600], x[48]=""; size_t n=0;
+    if(ext){ int k=snprintf(x,sizeof x,"\"ext\":\"%s\",",ext); if(rd>0) k+=snprintf(x+k,sizeof x-(size_t)k,"\"rd\":%d,",rd); if(mk) snprintf(x+k,sizeof x-(size_t)k,"\"mk\":1,"); }
+    n+=(size_t)snprintf(b+n,sizeof b-n,"{\"ev\":\"%s\",\"kind\":\"cs\",\"uid\":\"%s\",\"pid\":\"%08x\",%s%s\"cs\":{",ev,uid,pid,rest?"\"rest\":1,":"",x);
     int first=1;
     for(int k=0;k<4;k++) if(c->has[k]){ n+=(size_t)snprintf(b+n,sizeof b-n,"%s\"%s\":%ld",first?"":",",FNAME[k],c->num[k]); first=0; }
     for(int k=F_N1;k<NF;k++){ char e[150]; jstr(e,sizeof e,c->t[k]); n+=(size_t)snprintf(b+n,sizeof b-n,"%s\"%s\":\"%s\"",first?"":",",FNAME[k],e); first=0; }
@@ -542,8 +603,9 @@ static int tx_crc(const uint8_t*f,int n,uint8_t*rx,int rxmax,int*rb){
 static int rx_crc_ok(const uint8_t*r,int n){ if(n<3) return 0; uint16_t c=crc_a(r,(size_t)n-2); return r[n-2]==(uint8_t)c&&r[n-1]==(uint8_t)(c>>8); }
 
 /* outcome of one session */
-enum { S_NOTAG=0, S_RESTING, S_TAG_CS, S_TAG_ERR, S_TAG_OTHER, S_GONE_MID, S_RETRY, S_EBUS, S_ENOBUS, S_EVER, S_PROBED };
-typedef struct { uint8_t uid[10]; int uidn; uint8_t sak; int err; uint32_t pid; CsNorm cs; int ext, rd; } TagRes;   /* ext/rd: sector 0, our record */
+enum { S_NOTAG=0, S_RESTING, S_TAG_CS, S_TAG_ERR, S_TAG_OTHER, S_GONE_MID, S_RETRY, S_EBUS, S_ENOBUS, S_EVER, S_PROBED, S_TARGET };
+static int g_wscan;                                                               /* write mode (wscan): tags are targets, never applied */
+typedef struct { uint8_t uid[10]; int uidn; uint8_t sak; int err; uint32_t pid; CsNorm cs; int ext, rd, mk; uint8_t b1[16]; } TagRes;   /* ext/rd/mk/b1: sector 0, our record */
 static struct { int64_t polls, sessions, reads, errs; const char*last; int chip; } D={0,0,0,0,"-",0};
 
 static void uid_hex(const uint8_t*u,int n,char*o){ for(int i=0;i<n;i++) sprintf(o+2*i,"%02X",u[i]); o[2*n]=0; }
@@ -569,7 +631,7 @@ static int identify(TagRes*t,int sel){
         if(n<0) return n;
         if(n!=3||!rx_crc_ok(r,3)) return PC_ERR;
         t->sak=r[0];
-        if(!(r[0]&0x04)) return (casc?PC_ERR:1);                                /* complete */
+        if(!(r[0]&0x04)) return (casc?PC_ERR:1);                                /* SAK cascade bit clear: UID complete */
         if(!casc) return PC_ERR;
     }
     return PC_ERR;
@@ -604,17 +666,21 @@ static int classic_read(TagRes*t,uint8_t out[PAYLOAD_N],int*err){
 #define EXT_EPOCH 18262                /* 2020-01-01 as days since 1970-01-01 */
 enum { EXT_NONE=0, EXT_BLANK, EXT_OURS, EXT_OTHER };
 static const char*const EXT_NAME[4]={"none","blank","ours","other"};
-static void ext_make(uint8_t b[16],uint32_t pid,int day){
+/* byte 10 (flags, docs/presets-spec.md §6.1): bit 0 = the payload was written by Meraki+. Bytes 11..13 stay 0. */
+#define EXT_F_WROTE 1
+static void ext_make(uint8_t b[16],uint32_t pid,int day,int flags){
     memset(b,0,16); b[0]='M'; b[1]='K'; b[2]='+'; b[3]=1;
     for(int i=0;i<4;i++) b[4+i]=(uint8_t)(pid>>(8*i));
     int d=day>EXT_EPOCH&&day-EXT_EPOCH<=0xFFFF?day-EXT_EPOCH:0; b[8]=(uint8_t)d; b[9]=(uint8_t)(d>>8);
+    b[10]=(uint8_t)(flags&EXT_F_WROTE);
     uint16_t c=crc_a(b,14); b[14]=(uint8_t)c; b[15]=(uint8_t)(c>>8);
 }
-/* our own record: 1 (day = 0 when it has no date or belongs to another payload, or when it is damaged / a newer version) */
-static int ext_ours(const uint8_t b[16],uint32_t pid,int*day){
-    *day=0; if(b[0]!='M'||b[1]!='K'||b[2]!='+') return 0;
+/* our own record (version 1): *day = 0 when it has no date, belongs to another payload, or is damaged or a newer version;
+ * *mk = the "written by Meraki+" flag of a valid record for this payload */
+static int ext_ours(const uint8_t b[16],uint32_t pid,int*day,int*mk){
+    *day=0; *mk=0; if(b[0]!='M'||b[1]!='K'||b[2]!='+') return 0;
     uint16_t c=crc_a(b,14);
-    if(b[3]==1&&b[14]==(uint8_t)c&&b[15]==(uint8_t)(c>>8)&&rd32(b+4)==pid){ int d=b[8]|b[9]<<8; if(d) *day=d+EXT_EPOCH; }
+    if(b[3]==1&&b[14]==(uint8_t)c&&b[15]==(uint8_t)(c>>8)&&rd32(b+4)==pid){ int d=b[8]|b[9]<<8; if(d) *day=d+EXT_EPOCH; *mk=b[10]&EXT_F_WROTE; }
     return 1;
 }
 static int blk_read(int blk,uint8_t out[16]){          /* 0 ok, else PC_* */
@@ -629,19 +695,33 @@ static int sec0_auth(const TagRes*t){
 }
 /* what sector 0 holds. Never fails the tap: without access it is EXT_NONE. Leaves sector 0 authenticated when not EXT_NONE. */
 static void ext_get(TagRes*t){
-    uint8_t b1[16],b2[16]; t->ext=EXT_NONE; t->rd=0;
+    uint8_t b1[16],b2[16]; t->ext=EXT_NONE; t->rd=0; t->mk=0;
     if(!sec0_auth(t)||blk_read(EXT_BLK,b1)||blk_read(EXT_BLK+1,b2)) return;
-    if(ext_ours(b1,t->pid,&t->rd)){ t->ext=EXT_OURS; return; }
+    memcpy(t->b1,b1,16);
+    if(ext_ours(b1,t->pid,&t->rd,&t->mk)){ t->ext=EXT_OURS; return; }
     int z=1; for(int i=0;i<16;i++) if(b1[i]||b2[i]) z=0;
     t->ext=z?EXT_BLANK:EXT_OTHER;
 }
 static int ack(const uint8_t*f,int n){ uint8_t r[4]={0}; int rb=0; int k=tx_crc(f,n,r,sizeof r,&rb); return k<0?k:(k==1&&rb==4&&(r[0]&0x0F)==0x0A)?1:0; }
-/* the only write in this program: rec -> block 1. 1 = read back identical, 0 = refused (write-protected), <0 = PC_* (try again) */
-static int ext_put(const uint8_t rec[16]){
-    static const uint8_t cmd[2]={0xA0,EXT_BLK}; uint8_t chk[16];
+/* The blocks this program can write, as a compile-time table: block 1 (our record, §14), the 20 data blocks of the stock
+ * read window, and 30, 32..34 (only to clear the continuation of an over-long payload, docs/presets-spec.md §6.1).
+ * Never block 0 (manufacturer), never a sector trailer (keys, access bits). */
+#define WR_N 25
+static const uint8_t WR_BLOCKS[WR_N]={EXT_BLK,4,5,6,8,9,10,12,13,14,16,17,18,20,21,22,24,25,26,28,29,30,32,33,34};
+static int wr_allowed(int blk){ if(blk<=0||blk%4==3) return 0; for(int i=0;i<WR_N;i++) if(WR_BLOCKS[i]==blk) return 1; return 0; }
+/* the only write command in this program (MIFARE WRITE, two-step). 1 = acknowledged, 2 = data sent but not acknowledged
+ * (a read-back decides), 0 = refused (NAK: write-protected), <0 = PC_* before any data was sent */
+static int blk_write(int blk,const uint8_t d[16]){
+    if(!wr_allowed(blk)) return PC_ERR;
+    const uint8_t cmd[2]={0xA0,(uint8_t)blk};
     int k=ack(cmd,2); if(k<=0) return k;
-    k=ack(rec,16); if(k==0) return 0;
-    if(k==PC_BUS) return k;
+    k=ack(d,16);
+    return k==1?1:k==0?0:k==PC_BUS?PC_BUS:2;
+}
+/* rec -> block 1. 1 = read back identical, 0 = refused (write-protected), <0 = PC_* (try again) */
+static int ext_put(const uint8_t rec[16]){
+    uint8_t chk[16];
+    int k=blk_write(EXT_BLK,rec); if(k<=0) return k;
     k=blk_read(EXT_BLK,chk); if(k) return k;                                       /* a lost ACK does not matter: the read-back decides */
     return memcmp(chk,rec,16)?PC_ERR:1;
 }
@@ -654,10 +734,223 @@ static void q_run(TagRes*t){                                                    
     if(t->pid!=Q.pid){ q_end("pid"); return; }
     if(t->ext==EXT_OTHER){ q_end("other"); return; }
     int k=PC_ERR;
-    if(t->ext!=EXT_NONE){ uint8_t rec[16]; ext_make(rec,Q.pid,Q.day); k=ext_put(rec); }
+    if(t->ext!=EXT_NONE){ uint8_t rec[16]; ext_make(rec,Q.pid,Q.day,t->mk); k=ext_put(rec); }
     if(k==1){ t->ext=EXT_OURS; t->rd=Q.day; q_end(NULL); return; }
     if(k==0){ q_end("ro"); return; }
     if(++Q.tries>=Q_TRIES) q_end(t->ext==EXT_NONE?"auth":"write");
+}
+/* =====================================================================================================================
+ * writing a recipe (docs/presets-spec.md §6). Only on the UI's command, sent from its write screen after the owner chose
+ * the tag: `write` (a recipe) or `undo` (put back what the last write to that tag replaced). Only to the tag with the
+ * commanded UID, and only while its payload is the one the UI showed (`expect`, the payload CRC of the `target` event):
+ * the tag is read again in the same session, immediately before the first block is written. Everything is read back. */
+#define WIN(i) ((int)(4*((i)/3+1)+(i)%3))      /* the stock read window, i = 0..19: 4-6, 8-10, ... 24-26, 28-29 */
+static const uint8_t CONT[4]={30,32,33,34};                                               /* where a longer payload continues */
+#define UNDO_FILE "/new_customer/merakiplus/nfc-undo"
+#define UNDO_N    8
+#define UREC      (10+1+1+1+4+16+64+PAYLOAD_N)
+#define WQ_MS     60000
+enum { WOP_RECIPE=1, WOP_UNDO };
+typedef struct { uint8_t uid[10]; int uidn, ncont, b1had; uint32_t after; uint8_t b1[16], cont[4][16], old[PAYLOAD_N]; } UndoRec;
+/* the pending write. src: the content found when it started (a write that was cut off resumes only onto a mix of src and nw) */
+static struct {
+    int on, op, done, started, moved, recok, ncont, b1do, ub1had; const char*err; uint8_t uid[10]; int uidn; uint32_t expect, after; int day; int64_t until;
+    uint8_t nw[PAYLOAD_N], src[PAYLOAD_N], nwc[4][16], srcc[4][16], b1[16], ub1[16];
+} WQ;
+static int wq_ms(void){
+#ifdef MERAKIPLUS_NFC_FAKE
+    const char*e=getenv("MERAKIPLUS_NFC_WQ_MS"); if(e&&atoi(e)>0) return atoi(e);
+#endif
+    return WQ_MS;
+}
+static int wq_match(const TagRes*t){ return WQ.on&&!WQ.done&&t->uidn==WQ.uidn&&!memcmp(t->uid,WQ.uid,(size_t)WQ.uidn); }
+static void wq_end(const char*err){ WQ.done=1; WQ.err=err; }
+static const char* wq_op(void){ return WQ.op==WOP_UNDO?"undo":"recipe"; }
+
+/* undo store: the last UNDO_N writes, <UID> <payload CRC after> + what the write replaced (encrypted payload bytes,
+ * block 1, the continuation; never the key). Mode 0600, written to a temporary file, fsynced, renamed. */
+static void put32(uint8_t*b,uint32_t v){ for(int i=0;i<4;i++) b[i]=(uint8_t)(v>>(8*i)); }
+static int undo_load(UndoRec*u){
+    int fd=open(P(UNDO_FILE),O_RDONLY|O_CLOEXEC|O_NOFOLLOW); if(fd<0) return 0;
+    static uint8_t b[5+UNDO_N*UREC+1]; ssize_t n=read(fd,b,sizeof b); close(fd);
+    if(n<5||memcmp(b,"MKU1",4)||b[4]>UNDO_N||n!=5+b[4]*UREC) return 0;
+    int c=b[4];
+    for(int i=0;i<c;i++){
+        const uint8_t*r=b+5+i*UREC; UndoRec*x=&u[i];
+        memcpy(x->uid,r,10); x->uidn=r[10]; x->ncont=r[11]; x->b1had=r[12]; x->after=rd32(r+13);
+        memcpy(x->b1,r+17,16); memcpy(x->cont,r+33,64); memcpy(x->old,r+97,PAYLOAD_N);
+        if((x->uidn!=4&&x->uidn!=7)||x->ncont>4) return 0;
+    }
+    return c;
+}
+static int undo_save(const UndoRec*u,int c){
+    static uint8_t b[5+UNDO_N*UREC]; if(c>UNDO_N) c=UNDO_N;
+    memcpy(b,"MKU1",4); b[4]=(uint8_t)c;
+    for(int i=0;i<c;i++){
+        uint8_t*r=b+5+i*UREC; const UndoRec*x=&u[i];
+        memcpy(r,x->uid,10); r[10]=(uint8_t)x->uidn; r[11]=(uint8_t)x->ncont; r[12]=(uint8_t)x->b1had; put32(r+13,x->after);
+        memcpy(r+17,x->b1,16); memcpy(r+33,x->cont,64); memcpy(r+97,x->old,PAYLOAD_N);
+    }
+    char fn[600], tmp[620]; snprintf(fn,sizeof fn,"%s",P(UNDO_FILE)); snprintf(tmp,sizeof tmp,"%s.tmp",fn);
+    int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC|O_NOFOLLOW,0600); if(fd<0) return 0;
+    size_t n=5+(size_t)c*UREC; int ok=write(fd,b,n)==(ssize_t)n&&fsync(fd)==0; ok=close(fd)==0&&ok;
+    if(!ok||rename(tmp,fn)!=0){ unlink(tmp); return 0; }
+    return 1;
+}
+
+/* what write mode reads: the window, the trailers of sectors 1..7 (access bits), block 30 and, when an over-long payload
+ * continues there, sector 8 */
+typedef struct { uint8_t raw[PAYLOAD_N], cont[4][16]; int ncont, nread, lock, wok; } WRead;
+static int w_auth(const TagRes*t,int sec){
+    uint8_t a[12]={0x60,(uint8_t)(sec*4)}; memcpy(a+2,KEY_A_DEFAULT,6); memcpy(a+8,t->uid+t->uidn-4,4);
+    int n=pcd_com(C_MFAUTH,a,12,0,NULL,0,NULL);
+    if(n==PC_BUS||bus_err) return S_EBUS;
+    return (n<0||!(R(R_STATUS2)&0x08))?S_TAG_ERR:0;
+}
+/* the access conditions of data block b (0..2) of a sector trailer let key A write it: C1C2C3 = 000, bytes consistent */
+static int acc_a_writes(const uint8_t tr[16],int b){
+    uint8_t b6=tr[6],b7=tr[7],b8=tr[8];
+    if((uint8_t)((b6&0x0F)^0x0F)!=(b7>>4)||(uint8_t)((b6>>4)^0x0F)!=(b8&0x0F)||(uint8_t)((b7&0x0F)^0x0F)!=(b8>>4)) return 0;
+    return !((b7>>(4+b))&1)&&!((b8>>b)&1)&&!((b8>>(4+b))&1);
+}
+static int b64c(uint8_t c){ return b64v(c)>=0||c=='='; }
+/* continues a Base64 text: starts with a Base64 character, Base64 characters up to the first zero, zeros after it */
+static int cont_blk(const uint8_t b[16]){ int i=0; if(!b64c(b[0])) return 0; while(i<16&&b64c(b[i])) i++; for(;i<16;i++) if(b[i]) return 0; return 1; }
+/* an authentication failed: the tag is idle now. Still there (WUPA answers) = locked, else it left */
+static int w_lost(WRead*r){ clrbits(R_STATUS2,0x08); int s=wupa(); if(s==1){ r->lock=1; return 0; } return s==0?S_GONE_MID:S_EBUS; }
+static int rd_err(int k){ return k==PC_BUS?S_EBUS:S_GONE_MID; }
+/* minc: read at least this many continuation blocks (an undo or a resumed write that has to put them back) */
+static int w_read(const TagRes*t,WRead*r,int minc){
+    memset(r,0,sizeof *r); r->wok=1; int o=0, cw[4]={0,0,0,0}; uint8_t tr[16];
+    for(int sec=1;sec<=7;sec++){
+        int a=w_auth(t,sec); if(a==S_EBUS) return a; if(a) return w_lost(r);
+        int nb=sec==7?2:3, k;
+        for(int b=0;b<nb;b++){ if((k=blk_read(sec*4+b,r->raw+o))) return rd_err(k); o+=16; }
+        if((k=blk_read(sec*4+3,tr))) return rd_err(k);
+        for(int b=0;b<nb;b++) if(!acc_a_writes(tr,b)) r->wok=0;
+        if(sec==7){ if((k=blk_read(30,r->cont[0]))) return rd_err(k); r->nread=1; cw[0]=acc_a_writes(tr,2); }
+    }
+    int more=r->raw[PAYLOAD_N-1]&&cont_blk(r->cont[0])&&r->cont[0][15];
+    if(minc>1||more){
+        int a=w_auth(t,8), k; if(a==S_EBUS) return a; if(a) return w_lost(r);
+        for(int i=1;i<4;i++){ if((k=blk_read(CONT[i],r->cont[i]))) return rd_err(k); }
+        if((k=blk_read(35,tr))) return rd_err(k);
+        for(int i=1;i<4;i++) cw[i]=acc_a_writes(tr,i-1);
+        r->nread=4;
+    }
+    if(r->raw[PAYLOAD_N-1]&&cont_blk(r->cont[0])){ r->ncont=1; while(r->ncont<r->nread&&r->cont[r->ncont-1][15]&&cont_blk(r->cont[r->ncont])) r->ncont++; }
+    int need=r->ncont>minc?r->ncont:minc;
+    for(int i=0;i<need;i++) if(!cw[i]) r->wok=0;
+    return 0;
+}
+/* write WQ.nw (+ its continuation) over what r found, block by block, then read every block back.
+ * 1 = all identical; W_NAK (refused); W_VERIFY (read back differs); S_GONE_MID (the tag left: resumes on return); S_EBUS */
+enum { W_NAK=-20, W_VERIFY=-21 };
+static int w_blocks(const TagRes*t,const WRead*r){
+    int sec=-1, nb=20+WQ.ncont;
+    for(int i=0;i<nb;i++){
+        int blk=i<20?WIN(i):CONT[i-20]; const uint8_t*want=i<20?WQ.nw+16*i:WQ.nwc[i-20], *have=i<20?r->raw+16*i:r->cont[i-20];
+        if(memcmp(want,have,16)){
+            if(blk/4!=sec){ int a=w_auth(t,blk/4); if(a==S_EBUS) return a; if(a) return S_GONE_MID; sec=blk/4; }
+            int k=blk_write(blk,want);
+            if(k==0) return W_NAK;
+            if(k==PC_BUS) return S_EBUS;
+            if(k!=1) return S_GONE_MID;                                              /* no ACK: the tag is gone or out of range */
+            WQ.moved=0;
+        }
+        if(i<20) emit("{\"ev\":\"wr\",\"op\":\"%s\",\"stage\":\"write\",\"n\":%d,\"of\":20}",wq_op(),i+1);
+    }
+    sec=-1;
+    for(int i=0;i<nb;i++){
+        int blk=i<20?WIN(i):CONT[i-20]; const uint8_t*want=i<20?WQ.nw+16*i:WQ.nwc[i-20]; uint8_t b[16];
+        if(blk/4!=sec){ int a=w_auth(t,blk/4); if(a==S_EBUS) return a; if(a) return S_GONE_MID; sec=blk/4; }
+        int k=blk_read(blk,b); if(k) return rd_err(k);
+        if(memcmp(b,want,16)) return W_VERIFY;
+    }
+    return 1;
+}
+static int mix_ok(const uint8_t*cur,const uint8_t*a,const uint8_t*b,int nb){
+    for(int i=0;i<nb;i++) if(memcmp(cur+16*i,a+16*i,16)&&memcmp(cur+16*i,b+16*i,16)) return 0;
+    return 1;
+}
+static void w_run(TagRes*t,const WRead*r){
+    if(r->lock||!r->wok){ wq_end("locked"); return; }
+    if(!WQ.started){
+        if(t->pid!=WQ.expect){ wq_end("changed"); return; }
+        memcpy(WQ.src,r->raw,PAYLOAD_N); memcpy(WQ.srcc,r->cont,sizeof WQ.srcc);
+        UndoRec u[UNDO_N+1]; int c=undo_load(u+1);
+        if(WQ.op==WOP_RECIPE){
+            WQ.ncont=r->ncont; memset(WQ.nwc,0,sizeof WQ.nwc);
+            WQ.b1do=t->ext==EXT_BLANK||t->ext==EXT_OURS; if(WQ.b1do) ext_make(WQ.b1,WQ.after,WQ.day,EXT_F_WROTE);
+            UndoRec*x=&u[0]; memset(x,0,sizeof *x);
+            memcpy(x->uid,t->uid,10); x->uidn=t->uidn; x->after=WQ.after; x->b1had=WQ.b1do; memcpy(x->b1,t->b1,16);
+            x->ncont=r->ncont; memcpy(x->cont,r->cont,sizeof x->cont); memcpy(x->old,r->raw,PAYLOAD_N);
+            int k=1;
+            for(int i=1;i<=c;i++){
+                UndoRec*y=&u[i];
+                if(y->uidn==t->uidn&&!memcmp(y->uid,t->uid,(size_t)t->uidn)){
+                    if(y->after==WQ.after&&mix_ok(r->raw,y->old,WQ.nw,20)) *x=*y;       /* finishing the same write: keep what it replaced */
+                    continue;
+                }
+                u[k++]=*y;
+            }
+            if(!undo_save(u,k)){ wq_end("store"); return; }
+        } else {
+            int found=0;
+            for(int i=1;i<=c;i++) if(u[i].uidn==t->uidn&&!memcmp(u[i].uid,t->uid,(size_t)t->uidn)&&u[i].after==WQ.expect){
+                memcpy(WQ.nw,u[i].old,PAYLOAD_N); WQ.ncont=u[i].ncont; memcpy(WQ.nwc,u[i].cont,sizeof WQ.nwc);
+                WQ.b1do=u[i].b1had&&t->ext==EXT_OURS; memcpy(WQ.b1,u[i].b1,16); WQ.after=crc32_ieee(u[i].old,PAYLOAD_N); found=1; break;
+            }
+            if(!found){ wq_end("noundo"); return; }
+        }
+        WQ.started=1;
+    } else if(!mix_ok(r->raw,WQ.src,WQ.nw,20)||(WQ.ncont&&!mix_ok(r->cont[0],WQ.srcc[0],WQ.nwc[0],WQ.ncont))){ wq_end("changed"); return; }
+    int k=w_blocks(t,r);
+    if(k==1){
+        if(WQ.b1do){ WQ.recok=w_auth(t,0)==0&&ext_put(WQ.b1)==1; }
+        if(WQ.op==WOP_UNDO){
+            UndoRec u[UNDO_N]; int c=undo_load(u), n=0;
+            for(int i=0;i<c;i++) if(!(u[i].uidn==t->uidn&&!memcmp(u[i].uid,t->uid,(size_t)t->uidn))) u[n++]=u[i];
+            undo_save(u,n); wipe(u,sizeof u);
+        }
+        wq_end(NULL);
+    }
+    else if(k==W_NAK) wq_end("ro");
+    else if(k==W_VERIFY) wq_end("verify");
+    else if(k==S_GONE_MID&&!WQ.moved){ WQ.moved=1; emit("{\"ev\":\"wr\",\"op\":\"%s\",\"stage\":\"moved\"}",wq_op()); }
+}
+static void w_target(const TagRes*t,const WRead*r,int de,const CsNorm*c){
+    char u[24]; uid_hex(t->uid,t->uidn,u);
+    int blank=1; for(int i=0;i<PAYLOAD_N;i++) if(r->raw[i]) blank=0;
+    if(r->lock||!r->wok) emit("{\"ev\":\"target\",\"kind\":\"locked\",\"uid\":\"%s\"}",u);
+    else if(blank) emit("{\"ev\":\"target\",\"kind\":\"blank\",\"uid\":\"%s\",\"pid\":\"%08x\",\"ext\":\"%s\"}",u,t->pid,EXT_NAME[t->ext]);
+    else if(de==DE_OK) emit_cs("target",u,t->pid,c,0,EXT_NAME[t->ext],t->rd,t->mk);
+    else emit("{\"ev\":\"target\",\"kind\":\"%s\",\"uid\":\"%s\",\"pid\":\"%08x\",\"ext\":\"%s\"}",de==DE_NOKEY?"nokey":"data",u,t->pid,EXT_NAME[t->ext]);
+}
+/* a tag in write mode: read, report (arrive, or a pending write whose tag changed), then the pending write if it is this tag */
+static int reselect(TagRes*t){
+    clrbits(R_STATUS2,0x08); if(wupa()!=1) return 0;
+    TagRes x; memset(&x,0,sizeof x); return identify(&x,1)==1&&x.uidn==t->uidn&&!memcmp(x.uid,t->uid,(size_t)t->uidn);
+}
+static int w_session(TagRes*t,int arrive){
+    char u[24]; uid_hex(t->uid,t->uidn,u);
+    if(arrive) D.reads++;
+    if(!sak_classic(t->sak)){
+        if(arrive) emit("{\"ev\":\"target\",\"kind\":\"other\",\"uid\":\"%s\",\"sak\":\"%02X\"}",u,t->sak);
+        if(wq_match(t)) wq_end("type");
+        return arrive?S_TARGET:S_RESTING;
+    }
+    static WRead r; int k=w_read(t,&r,wq_match(t)?WQ.ncont:0);
+    if(k) return k;
+    t->pid=crc32_ieee(r.raw,PAYLOAD_N);
+    if(!r.lock){ ext_get(t); if(t->ext==EXT_NONE&&!reselect(t)) return S_GONE_MID; }
+    CsNorm c; memset(&c,0,sizeof c); int de=DE_DECODE, blank=1;
+    for(int i=0;i<PAYLOAD_N;i++) if(r.raw[i]) blank=0;
+    if(!r.lock&&!blank) de=cs_decode(r.raw,&c);
+    if(arrive||(wq_match(t)&&!WQ.started&&t->pid!=WQ.expect)) w_target(t,&r,de,&c);
+    if(wq_match(t)) w_run(t,&r);
+    wipe(&r,sizeof r); wipe(&c,sizeof c);
+    return arrive?S_TARGET:S_RESTING;
 }
 static void session_end(int selected){
     if(selected) hlta();
@@ -685,6 +978,10 @@ static int session(int probe,const TagRes*rest,TagRes*t){
             int id=identify(t,1); sel=id==1;
             if(id==0) rc=S_NOTAG;
             else if(id<0) rc=id==PC_BUS?S_EBUS:S_RETRY;
+            else if(g_wscan){
+                int same=rest&&rest->uidn==t->uidn&&!memcmp(rest->uid,t->uid,(size_t)t->uidn);
+                rc=same&&!wq_match(t)?S_RESTING:w_session(t,!same);
+            }
             else if(rest&&rest->uidn==t->uidn&&!memcmp(rest->uid,t->uid,(size_t)t->uidn)){
                 rc=S_RESTING;
                 if(q_match(t)&&sak_classic(t->sak)){                                  /* "roast" for the resting tag: re-read, then write */
@@ -762,6 +1059,7 @@ static void set_state(int st,const char*why){
     else if(st==ST_ABSENT) emit("{\"ev\":\"absent\",\"why\":\"%s\"}",why);
     else if(st==ST_BUSY) emit("{\"ev\":\"busy\",\"why\":\"stock\"}");
 }
+static void wq_report(void);
 static const char* tag_err_name(int e){ return e==1?"auth":e==2?"read":(e>=10&&e<15)?DE_NAME[e-10]:"read"; }
 static void tick(int probe){
     if(stock_running()){ set_state(ST_BUSY,"stock"); return; }
@@ -787,16 +1085,61 @@ static void tick(int probe){
     case S_NOTAG: if(++G.empty>=2&&G.have){ G.have=0; emit("{\"ev\":\"gone\"}"); } break;
     case S_RESTING: G.empty=0; break;
     case S_GONE_MID: G.empty=0; G.have=0; break;                                 /* pulled away mid-read: no event, a later tap is an arrival */
-    case S_TAG_CS: emit_cs(u,t.pid,&t.cs,rest,EXT_NAME[t.ext],t.rd); D.last="ok"; G.have=1; G.cur=t; G.empty=0; break;
+    case S_TAG_CS: emit_cs("tag",u,t.pid,&t.cs,rest,EXT_NAME[t.ext],t.rd,0); D.last="ok"; G.have=1; G.cur=t; G.empty=0; break;
     case S_TAG_ERR: D.last=tag_err_name(t.err); D.errs++; emit("{\"ev\":\"tag\",\"kind\":\"classic\",\"uid\":\"%s\",\"err\":\"%s\"}",u,D.last); G.have=1; G.cur=t; G.empty=0; break;
+    case S_TARGET: D.last="ok"; G.have=1; G.cur=t; G.empty=0; break;
     case S_TAG_OTHER: D.last="other"; emit("{\"ev\":\"tag\",\"kind\":\"other\",\"uid\":\"%s\",\"sak\":\"%02X\"}",u,t.sak); G.have=1; G.cur=t; G.empty=0; break;
     default: break;
     }
+    wq_report();
     if(Q.on&&Q.done){
         if(Q.err) emit("{\"ev\":\"wr\",\"ok\":0,\"err\":\"%s\"}",Q.err); else emit("{\"ev\":\"wr\",\"ok\":1,\"rd\":%d}",Q.day);
         memset(&Q,0,sizeof Q);
     }
     wipe(&t,sizeof t);
+}
+/* the outcome of a pending write/undo (done, or 60 s without its tag) */
+static void wq_report(void){
+    if(!WQ.on) return;
+    if(!WQ.done&&now_ms()>WQ.until) wq_end("timeout");
+    if(!WQ.done) return;
+    if(WQ.err) emit("{\"ev\":\"wr\",\"op\":\"%s\",\"ok\":0,\"err\":\"%s\"}",wq_op(),WQ.err);
+    else { char u[24]; uid_hex(WQ.uid,WQ.uidn,u); emit("{\"ev\":\"wr\",\"op\":\"%s\",\"ok\":1,\"uid\":\"%s\",\"pid\":\"%08x\",\"rec\":%d}",wq_op(),u,WQ.after,WQ.recok); }
+    wipe(&WQ,sizeof WQ);
+}
+static int uid_parse(const char*u,uint8_t*o,int*n){
+    size_t l=strlen(u); if(l!=8&&l!=14) return 0;
+    for(size_t i=0;i<l;i++) if(!isdigit((unsigned char)u[i])&&!(u[i]>='A'&&u[i]<='F')) return 0;
+    *n=(int)l/2; for(int i=0;i<*n;i++){ char h[3]={u[2*i],u[2*i+1],0}; o[i]=(uint8_t)strtoul(h,NULL,16); }
+    return 1;
+}
+/* "write <UID hex> <expect: payload CRC> <unix day> <JSON as hex>" (docs/presets-spec.md §6.4). Answered with a wr event:
+ * at once when the command or the recipe is refused, else when its tag was written or after 60 s without it. */
+static void write_cmd(const char*a){
+    char u[21],p[9],js[JSON_MAX+1]; int day=-1,end=0;
+    memset(&WQ,0,sizeof WQ); WQ.op=WOP_RECIPE;
+    const char*hx=NULL; size_t hn=0;
+    if(sscanf(a,"%20s %8[0-9a-f] %d %n",u,p,&day,&end)==3&&end>0){ hx=a+end; hn=strspn(hx,"0123456789abcdef"); }
+    if(!hx||!hn||hx[hn]||hn%2||strlen(p)!=8||!uid_parse(u,WQ.uid,&WQ.uidn)||day<0||(day&&day<=EXT_EPOCH)||day>EXT_EPOCH+0xFFFF){
+        emit("{\"ev\":\"wr\",\"op\":\"recipe\",\"ok\":0,\"err\":\"cmd\"}"); memset(&WQ,0,sizeof WQ); return; }
+    size_t n=hn/2;
+    if(n>JSON_MAX){ emit("{\"ev\":\"wr\",\"op\":\"recipe\",\"ok\":0,\"err\":\"big\"}"); memset(&WQ,0,sizeof WQ); return; }
+    for(size_t i=0;i<n;i++){ char h[3]={hx[2*i],hx[2*i+1],0}; js[i]=(char)strtoul(h,NULL,16); }
+    int m=cs_build(js,n,WQ.nw); wipe(js,sizeof js);
+    if(m){ emit("{\"ev\":\"wr\",\"op\":\"recipe\",\"ok\":0,\"err\":\"%s\"}",MP_NAME[m]); wipe(&WQ,sizeof WQ); return; }
+    WQ.after=crc32_ieee(WQ.nw,PAYLOAD_N); WQ.expect=(uint32_t)strtoul(p,NULL,16); WQ.day=day; WQ.until=now_ms()+wq_ms(); WQ.on=1;
+}
+/* "undo <UID hex> <payload CRC>": put back what the last write to that tag replaced, while the tag still holds that write */
+static void undo_cmd(const char*a){
+    char u[21],p[9]; int end=0;
+    memset(&WQ,0,sizeof WQ); WQ.op=WOP_UNDO;
+    if(sscanf(a,"%20s %8[0-9a-f]%n",u,p,&end)!=2||a[end]||strlen(p)!=8||!uid_parse(u,WQ.uid,&WQ.uidn)){ emit("{\"ev\":\"wr\",\"op\":\"undo\",\"ok\":0,\"err\":\"cmd\"}"); memset(&WQ,0,sizeof WQ); return; }
+    WQ.expect=(uint32_t)strtoul(p,NULL,16);
+    UndoRec r[UNDO_N]; int c=undo_load(r), found=0;
+    for(int i=0;i<c;i++) if(r[i].uidn==WQ.uidn&&!memcmp(r[i].uid,WQ.uid,(size_t)WQ.uidn)&&r[i].after==WQ.expect){ WQ.ncont=r[i].ncont; found=1; }
+    wipe(r,sizeof r);
+    if(!found){ emit("{\"ev\":\"wr\",\"op\":\"undo\",\"ok\":0,\"err\":\"noundo\"}"); memset(&WQ,0,sizeof WQ); return; }
+    WQ.until=now_ms()+wq_ms(); WQ.on=1;
 }
 /* "roast <UID hex> <payload id> <unix day>": write the roast date (0 = none) to that tag, now or at its next arrival.
  * "roast off": forget it. A malformed command changes nothing. */
@@ -835,10 +1178,11 @@ static int daemon_main(void){
     memset(&G,0,sizeof G); G.why="";
     key_init();
     tick(1);                                                                     /* probe: ready / absent / busy (no RF) */
-    char lb[256]; size_t ln=0;
+    char lb[1024]; size_t ln=0;
     while(!g_quit){
         int64_t now=now_ms(); int to=-1;
         if(G.poll){ if(!G.next) G.next=now; to=(int)(G.next-now); if(to<0) to=0; }
+        if(WQ.on&&!WQ.done){ int w=(int)(WQ.until-now)+1; if(w<0) w=0; if(to<0||w<to) to=w; }
         struct pollfd pf={0,POLLIN,0};
         int pr=poll(&pf,1,to);
         if(g_quit) break;
@@ -852,6 +1196,10 @@ static int daemon_main(void){
                 if(!strcmp(c,"poll on")){ if(!G.poll){ G.poll=1; G.next=now_ms(); } }
                 else if(!strcmp(c,"poll off")) G.poll=0;
                 else if(!strncmp(c,"roast ",6)) roast_cmd(c+6);
+                else if(!strcmp(c,"wscan")){ if(!g_wscan){ g_wscan=1; G.have=0; } }       /* a tag resting there now is reported as a target */
+                else if(!strcmp(c,"wscan off")){ g_wscan=0; wipe(&WQ,sizeof WQ); }          /* a pending write is dropped */
+                else if(!strncmp(c,"write ",6)){ if(g_wscan) write_cmd(c+6); else emit("{\"ev\":\"wr\",\"op\":\"recipe\",\"ok\":0,\"err\":\"mode\"}"); }
+                else if(!strncmp(c,"undo ",5)){ if(g_wscan) undo_cmd(c+5); else emit("{\"ev\":\"wr\",\"op\":\"undo\",\"ok\":0,\"err\":\"mode\"}"); }
                 else if(!strcmp(c,"diag")) emit_diag();
                 else if(!strcmp(c,"quit")) g_quit=1;
 #ifdef MERAKIPLUS_NFC_FAKE
@@ -862,12 +1210,13 @@ static int daemon_main(void){
             if(ln>=sizeof lb-1) ln=0;                                            /* an over-long line: drop it */
             continue;
         }
+        wq_report();                                                             /* a pending write that timed out */
         if(G.poll&&now_ms()>=G.next){
             tick(0);
             G.next=now_ms()+(G.state==ST_ABSENT?REPROBE_MS:tick_ms());
         }
     }
-    wipe(&K,sizeof K);
+    wipe(&K,sizeof K); wipe(&WQ,sizeof WQ);
     return 0;
 }
 
@@ -895,7 +1244,7 @@ static int decode_main(const char*path){
     key_init();
     uint8_t raw[PAYLOAD_N]; if(!load_payload(path,raw)){ fprintf(stderr,"merakiplus_nfc: cannot read %s as a tag dump\n",path); return 2; }
     CsNorm c; int de=cs_decode(raw,&c); uint32_t pid=crc32_ieee(raw,PAYLOAD_N);
-    if(de==DE_OK) emit_cs("00000000",pid,&c,0,NULL,0);
+    if(de==DE_OK) emit_cs("tag","00000000",pid,&c,0,NULL,0,0);
     else emit("{\"ev\":\"tag\",\"kind\":\"classic\",\"uid\":\"00000000\",\"err\":\"%s\"}",DE_NAME[de]);
     wipe(&K,sizeof K);
     return 0;
@@ -918,11 +1267,11 @@ static size_t mk_elf(uint8_t*b,size_t cap,const uint8_t key[16],int x){
     #define P32(o,v) do{ uint32_t _v=(uint32_t)(v); b[(o)]=(uint8_t)_v; b[(o)+1]=(uint8_t)(_v>>8); b[(o)+2]=(uint8_t)(_v>>16); b[(o)+3]=(uint8_t)(_v>>24); }while(0)
     #define P16(o,v) do{ b[(o)]=(uint8_t)(v); b[(o)+1]=(uint8_t)((v)>>8); }while(0)
     P32(32,sho); P16(40,52); P16(46,40); P16(48,x==X_SECTS?2000:7); P16(50,6);
-    memcpy(b+data+8,key,16);                                      /* key at data+8 */
-    memcpy(b+data+24,key,16);                                     /* iv  at data+24 */
+    memcpy(b+data+8,key,16);
+    memcpy(b+data+24,key,16);
     if(x==X_DIFF) b[data+24+5]^=1;
     if(x==X_CONST){ memset(b+data+8,0x41,16); memset(b+data+24,0x41,16); }
-    uint32_t da=0x1000;                                           /* .data address */
+    uint32_t da=0x1000;
     struct { uint32_t nm,val,sz; uint8_t info; uint16_t ndx; } sy[5]={
         {1,da+8,(uint32_t)(x==X_KEYSIZE?32:16),(uint8_t)(x==X_NOTOBJ?0x12:0x11),(uint16_t)(x==X_BSS?3:2)},
         {5,da+(x==X_NOTADJ?40u:24u),16,0x11,2},
@@ -949,9 +1298,15 @@ static int selftest(void){
     { uint8_t iv[16]; hexb("000102030405060708090a0b0c0d0e0f",iv);
       hexb("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7",c);
       hexb("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",p);
-      aes_cbc_decrypt(&ek,iv,c,64,o); ck("SP 800-38A CBC-AES128 decrypt",!memcmp(o,p,64)); }
+      aes_cbc_decrypt(&ek,iv,c,64,o); ck("SP 800-38A CBC-AES128 decrypt",!memcmp(o,p,64));
+      aes_cbc_encrypt(&ek,iv,p,64,o); ck("SP 800-38A CBC-AES128 encrypt",!memcmp(o,c,64)); }
+    hexb("000102030405060708090a0b0c0d0e0f",k); hexb("69c4e0d86a7b0430d8cdb78070b4c55a",c); hexb("00112233445566778899aabbccddeeff",p);
+    aes_expand(&ek,k); aes_encrypt_block(&ek,p,o); ck("FIPS-197 C.1 encrypt",!memcmp(o,c,16));
+    hexb("2b7e151628aed2a6abf7158809cf4f3c",k); hexb("3925841d02dc09fbdc118597196a0b32",c); hexb("3243f6a8885a308d313198a2e0370734",p);
+    aes_expand(&ek,k); aes_encrypt_block(&ek,p,o); ck("FIPS-197 B encrypt",!memcmp(o,c,16));
     { static const char*const V[][2]={{"",""},{"Zg==","f"},{"Zm8=","fo"},{"Zm9v","foo"},{"Zm9vYg==","foob"},{"Zm9vYmE=","fooba"},{"Zm9vYmFy","foobar"}};
-      for(int i=1;i<7;i++){ uint8_t d[16]; int n=b64_decode(V[i][0],strlen(V[i][0]),d,sizeof d); ck("RFC 4648 vector",n==(int)strlen(V[i][1])&&!memcmp(d,V[i][1],(size_t)n)); } }
+      for(int i=1;i<7;i++){ uint8_t d[16]; int n=b64_decode(V[i][0],strlen(V[i][0]),d,sizeof d); ck("RFC 4648 vector",n==(int)strlen(V[i][1])&&!memcmp(d,V[i][1],(size_t)n)); }
+      for(int i=1;i<7;i++){ char e[16]; size_t n=b64_encode((const uint8_t*)V[i][1],strlen(V[i][1]),e); ck("RFC 4648 vector (encode)",n==strlen(V[i][0])&&!memcmp(e,V[i][0],n)); } }
     static const uint8_t TEST_KEY[16]={'M','E','R','A','K','I','P','L','U','S','-','T','E','S','T','!'};   /* the published TEST key */
     /* END PUBLIC TEST VECTORS */
     { uint8_t d[16]; const char*bad[]={"Zg=","Zg===","Z===","Zh==","Zm9=","Zm9v!A==","Zg==Zg==","",NULL};
@@ -996,6 +1351,33 @@ static int selftest(void){
           char w[120]; snprintf(w,sizeof w,"text %s=%.40s",FNAME[T[i].fld],T[i].in);
           ck(w,pr==0&&!strcmp(m.t[T[i].fld],T[i].want));
       } }
+    /* building a payload (presets-spec §6.1) under the TEST key: round trip, the 239-byte limit, refusals */
+    { int ksrc=K.src; AesKey kek=K.ek; uint8_t kiv[16]; memcpy(kiv,K.iv,16);
+      K.src=KS_FILE; aes_expand(&K.ek,TEST_KEY); memcpy(K.iv,TEST_KEY,16);
+      const char*js="{\"bgn\":\"9.1.3\",\"bt\":93,\"bw\":36,\"ct\":\"1\",\"el\":\"1750\",\"f1\":\"Caramel\",\"f2\":\"00\",\"f3\":\"00\",\"gs\":16,\"n1\":\"Huila\",\"n2\":\"00\",\"o1\":\"Colombia\",\"o2\":\"00\",\"o3\":\"00\",\"pr\":\"3\",\"pw\":18.5,\"rl\":\"3\"}";
+      uint8_t pl[PAYLOAD_N]; CsNorm n;
+      ck("build: a writer-style recipe -> payload",cs_build(js,strlen(js),pl)==MP_OK);
+      ck("build: decodes back like a tap",cs_decode(pl,&n)==DE_OK&&n.num[F_PW]==185&&n.num[F_GS]==16&&!strcmp(n.t[F_N1],"Huila")&&!strcmp(n.t[F_BGN],"9.1.3")&&!n.t[F_N2][0]);
+      size_t z=0; while(z<PAYLOAD_N&&pl[z]) z++; int zeros=1; for(size_t i=z;i<PAYLOAD_N;i++) if(pl[i]) zeros=0;
+      ck("build: Base64 of whole AES blocks, zero padded",z%4==0&&z==(strlen(js)/16+1)*16/3*4+((strlen(js)/16+1)*16%3?4:0)&&zeros);
+      char big[300]; int bn=snprintf(big,sizeof big,"%.*s,\"zz\":\"%0*d\"}",(int)strlen(js)-1,js,(int)(JSON_MAX-strlen(js)-8),0);
+      ck("build: exactly 239 bytes -> the full 320-byte window",bn==JSON_MAX&&cs_build(big,(size_t)bn,pl)==MP_OK&&pl[PAYLOAD_N-1]);
+      bn=snprintf(big,sizeof big,"%.*s,\"zz\":\"%0*d\"}",(int)strlen(js)-1,js,(int)(JSON_MAX-strlen(js)-7),0);
+      ck("build: 240 bytes -> big",bn==JSON_MAX+1&&cs_build(big,(size_t)bn,pl)==MP_BIG);
+      ck("build: not all 17 fields -> json",cs_build("{\"n1\":\"x\"}",12,pl)==MP_JSON);
+      ck("build: a control byte -> json",cs_build("{\"n1\":\"\x01\"}",11,pl)==MP_JSON);
+      K.src=KS_NONE; ck("build: no key -> nokey",cs_build(js,strlen(js),pl)==MP_NOKEY);
+      K.src=ksrc; K.ek=kek; memcpy(K.iv,kiv,16); wipe(&kek,sizeof kek); wipe(kiv,16); }
+    /* the write path's fixed rules */
+    { int ok=1; for(int b=0;b<64;b++){ int want=b==1||(b>=4&&b<=34&&b%4!=3&&b!=31); if(wr_allowed(b)!=want) ok=0; }
+      ck("write table: block 1, the window, 30 and 32..34; never block 0, block 2 or a trailer",ok);
+      uint8_t tr[16]={0}; tr[6]=0xFF; tr[7]=0x07; tr[8]=0x80; ck("access bits FF0780 (transport): key A writes data blocks",acc_a_writes(tr,0)&&acc_a_writes(tr,1)&&acc_a_writes(tr,2));
+      tr[6]=0xFE; tr[7]=0x17; ck("access bits FE1780: block 0 write = key B only",!acc_a_writes(tr,0)&&acc_a_writes(tr,1));
+      tr[6]=0xFF; tr[7]=0x17; ck("inconsistent access bytes -> not writable",!acc_a_writes(tr,1));
+      uint8_t c1[16]="QUJD=\0\0\0\0\0\0\0\0\0\0", c2[16]={0}, c3[16]="QUJD\0QQ\0\0\0\0\0\0\0\0";
+      ck("continuation block: Base64 then zeros only",cont_blk(c1)&&!cont_blk(c2)&&!cont_blk(c3));
+      uint8_t r[16]; int d, mk; ext_make(r,0x1234abcd,EXT_EPOCH+5,EXT_F_WROTE);
+      ck("block 1 record with the written-by-Meraki+ flag",r[10]==1&&ext_ours(r,0x1234abcd,&d,&mk)&&d==EXT_EPOCH+5&&mk==1&&ext_ours(r,0x1234abce,&d,&mk)&&mk==0); }
     /* ELF key provider: the positive case and every negative of §9.1 */
     { static uint8_t e[4096]; uint8_t got[16]; size_t n=mk_elf(e,sizeof e,TEST_KEY,X_NONE);
       ck("ELF: key found by symbol name",elf_find_key(e,n,got)==EK_OK&&!memcmp(got,TEST_KEY,16));

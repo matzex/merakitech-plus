@@ -9,7 +9,7 @@
       }
     ]
   },
-  "description": "v6.22: the controller reports 'V5.1.2' -> MANUAL ONLY (the stock rule '> 5.1.2'). The WATER page has no rows; HOLD TO START sends the legacy manual frame sub19 len1 [1] (never sub9/sub16), the water runs past the word17 target with no weight stop and no time limit, STOP sends sub19 [0] only. Then the gate follows the words at runtime: empty string -> manual, copy mismatch -> manual, V5.1.4 -> dosing (both rows). config.json is never written.",
+  "description": "v6.22: the controller reports 'V5.1.2' -> MANUAL ONLY (the stock rule '> 5.1.2'). The WATER page has no rows; a tap on START sends the legacy manual frame sub19 len1 [1] (never sub9/sub16), the water runs past the word17 target with no weight stop and no time limit, STOP sends sub19 [0] only. Then the gate follows the words at runtime: empty string -> manual, copy mismatch -> manual, V5.1.4 -> dosing (both rows). config.json is never written.",
   "duration_s": 36,
   "events": [
     {
@@ -26,11 +26,11 @@
       "label": "water-page-manual"
     },
     {
-      "t": 3.5,
+      "t": 4.07,
       "target": "ui",
       "cmd": "touch",
       "layout": "start",
-      "ms": 800
+      "ms": 80
     },
     {
       "t": 9,

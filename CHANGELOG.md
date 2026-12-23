@@ -1,7 +1,507 @@
 # Changelog
 
-All notable changes to Meraki+. Details (with evidence, frames and test figures) are in
-[docs/dev/UI_v6.md](docs/dev/UI_v6.md) under *CHANGES-v6.x*. All dates are 2026.
+All notable changes to Meraki+. All dates are 2026.
+
+## [Unreleased]
+
+### On the machine
+- Pick a Wi-Fi network on the screen
+- Screensaver: the machine naps (#53)
+- Dial-in says FAST, SLOW, ON TARGET
+- Grinder hint: 2 FINER, SET TO 13
+- Fine tunes the dose by itself
+- Tell it the taste; GOOD sets target
+- Kept per preset; TO PRESET saves
+- Remove Meraki+ from the screen
+- German display language
+- More reliable auto off
+- CHECK NOW: backup DNS servers
+- PRE-INFUSION: MANUAL, tap END
+- Tap the weight to tare (#65)
+
+### Added
+- **Manual pre-infusion** ([ui-guide](docs/ui-guide.md) §33): PRE-INFUSION is now OFF · TIMED · MANUAL.
+  In MANUAL a brew stays in pre-infusion until you tap **END PRE-INFUSION**, 30 s at most (the controller's own limit, so it
+  also holds if the display hangs). Needs controller firmware 5.0 or newer. Dial-in does not judge these shots.
+  Verified on a Gen 2 machine (controller V5.1.4): END PRE-INFUSION, the 30 s limit, and a shot with steam running.
+- **Tare** ([#65](https://github.com/thomasgrastein/merakitech-plus/issues/65), [ui-guide](docs/ui-guide.md) §27): with something on
+  the brew scale at rest, a tap on the weight makes it the zero. A tared jar reads negative when lifted and shows only the beans when it is
+  back. Any weight, also a negative one, now stays on screen; only about 0 g for 5 s (was: under 1 g for 1.5 s) brings the clock back. A cup
+  lifted after a brew or hot water therefore reads negative until you tare (before, the face re-zeroed itself after 1.5 s). A brew or water
+  start drops the tare. Display only: nothing is sent to the controller. Simulator: state `scale`, layout `scale`, scenario `scale_tare`.
+- **German** display language (*SYSTEM → DISPLAY · SOUND → UI LANGUAGE*: Deutsch): umlauts, a QWERTZ keyboard with Ä Ö Ü, the simulator
+  (`--lang de`). Tag text shows the same in every language.
+- **Dial-in** ([docs/dial-in.md](docs/dial-in.md), [ui-guide](docs/ui-guide.md) §32). After a brew by weight the
+  result's TIME label becomes the verdict and the one thing to change (*FAST · 2 FINER*, *SLOW · DOSE −0.2 G*,
+  *ON TARGET · TASTE?*). A tap opens the dial-in card: the shot on a time ruler around the target with the bean's earlier
+  shots, SOUR · GOOD · BITTER, what changes (from > to), APPLY / UNDO, RESET DIAL-IN.
+  - **Time:** within 2.5 s is on target; 2.5–4 s off is a 0.2 g dose trim (max ± 0.4 g), but only when the shot
+    before missed the same way (the first miss says *PULL ONE MORE*); more than 4 s is a grinder hint at once, 1–4 steps
+    (3 s per step to start with, learned per bean). The first shot after a dial change gets 1.5 s slack. A shot under
+    10 s or under 85 % of the brew weight is not counted; a brew by time is not judged.
+  - **Taste:** GOOD makes that shot's time the bean's target. SOUR / BITTER move one lever per answer, in turn: brew
+    weight ± 2 g (max ± 4 g, ratio 1:1.5–1:3), the target time ± 3 s with its grinder hint, brew temperature ± 1 °C
+    (max ± 2 °C). A shot that is off its time gets *GET THE TIME RIGHT FIRST* and no taste lever on top of its time
+    advice: one change a shot.
+  - **The grinder hint** shows on HOME at rest (*SET GRINDER TO 13*), on the GRIND page's ruler (*DIAL-IN 13* in place
+    of the tag's range) and on the bean card, until the dial is there.
+  - **DIAL-IN MODE** (BREW): OFF · ASK FIRST (default: nothing changes without APPLY) · AUTO (dose, weight and
+    temperature are applied by themselves; UNDO on the card). **TARGET TIME** 20–40 s, default 28 s.
+  - **Per preset:** the trims, target and last six shots are kept per preset (or for "no preset"), sixteen beans, in
+    `/new_customer/merakiplus/dialin`. A trim is a layer on top of the recipe: `config.json` is never written, a tag
+    is never written, saving the row yourself drops its trim. **TO PRESET** on a dialled-in bean writes the recipe as
+    it stands into the library entry.
+  - Frames: only the single-word writes a SAVE of GRIND DOSE, BREW WEIGHT or BREW TEMP sends, through the same frame
+    policy. The grinder dial (word 37) is never written.
+  - Checked on one Gen 2, in ASK FIRST and AUTO; the docs say what is still open and what AUTO is for ([docs/dial-in.md](docs/dial-in.md) §8–9).
+- Simulator: opt-in `grind_model` event (the shot time follows the dial and the dose), ctrl `dial`, state `dial`
+  ([sim/CONTRACT.md](sim/CONTRACT.md)).
+- **Screensaver (issue #53).** After 10 min without a touch, a button press or any activity, the screen dims (backlight 2,
+  or lower if BRIGHTNESS is lower) and shows the splash's machine asleep: its display dark with closed eyes, a few z's
+  rising, and — with AUTO OFF on — it dreams of the time left: a thought bubble by its display says *⏻ 18 MIN*. The machine breathes — it slowly grows and shrinks
+  (±7 % over 8 s) and bobs a few pixels up and down — so no edge stays lit in one place. The stock UI has the same (~600 s, fixed);
+  Meraki+ makes it a row: *SYSTEM › SCHEDULE › SCREENSAVER* = off / 2 / 5 / 10 / 15 min (default 10), saved as `saver=`
+  in Meraki+'s own schedule file. A touch wakes it without reaching the page underneath; a short press of the power
+  button (as in the stock UI), a brew, steam or grind at the machine, an error or a toast wake it too. Since it shows
+  the countdown, auto off's 30 s warning does not wake it: the machine powers off from the saver and the screen stays
+  dim through *TURNING OFF…*. It only shows over a page at rest (never over an editor, a sheet or a SAVE), sends
+  nothing to the controller and writes no config. SIM: ctrl `idle`, state `saver`, scenario `screensaver`; selftest section *issue #53*.
+
+- **REMOVE MERAKI+ on the display (issue #52).** *SYSTEM › STOCK UI › REMOVE MERAKI+*, asked twice, does what `./revert.sh
+  --purge` does, without a computer: `demo.sh` and slot B's program as before the install, the boot flag back, the gesture
+  switcher stopped, `/new_customer/merakiplus` deleted, the stock UI started without a restart. Settings saved to the machine
+  and Wi-Fi stay. Everything is checked and copied before the first change; when a backup is missing or damaged it refuses
+  and says why. Not yet tested on a machine ([docs/ui-guide.md](docs/ui-guide.md) §33, [docs/boot.md](docs/boot.md) §5.4).
+
+### Fixed
+- **Auto off and the power button.** A failed keep-awake write could discard the power-off command.
+  PowerOff now waits for its own turn and can also confirm shutdown from a fresh OFF status if the
+  write echo is lost. It retries for up to five seconds unless the machine becomes busy.
+  An unconfirmed attempt returns to HOME without playing the start jingle.
+- **EXTRACTION flashed during PRE-INFUSION.** V5.1.4 can switch the pump-drive bit (WORK_STA bit 9) on for about 0.2 s in the
+  middle of pre-infusion; Meraki+ took that for the end of it. The display flashed, and the chart and the shot result marked the
+  end of pre-infusion too early. Before the pre-infusion time is up the bit now has to stay on for 1 s; after it, EXTRACTION
+  shows at once as before. Display only: the brew itself, its time and its weight were never affected.
+- German UI wording. Clearing the active bean now says **ABWÄHLEN** because the recipe stays on the tag.
+  Dial-in labels undo as **RÜCKGÄNGIG** and shows the proposed change once above **ANWENDEN**.
+  Shorter NFC prompts and clearer power diagnostics and auto-off warnings fit the round display.
+- Simulator state: `shown.x` said `ota` while NFC TAGS · BETA was shown (now `nfc_beta`, as the contract says).
+- **CHECK NOW with the display's DNS servers blocked.** The vendor's defaults are two public servers in China; behind a
+  router that blocks that region every check ended in *NO CONNECTION TO GITHUB*. When they do not answer, the updater now
+  asks the router (the default gateway, any brand), then 1.1.1.1 and 8.8.8.8 if the router has no DNS service. The display's own DNS settings are not changed
+  ([docs/ota-plan.md](docs/ota-plan.md)).
+- Preserve the newest accepted signed update sequence when installing an unsigned development build.
+
+### Documentation
+- [Integration design](docs/integrations.md#510-records-across-files-mqtt-and-https) proposes a shared JSON
+  format for shot and recipe records, recording quality, tasting and local history. Includes a
+  [shot schema and reference records](docs/schema/README.md).
+
+### Wi-Fi ([#52](https://github.com/thomasgrastein/merakitech-plus/issues/52))
+#### Fixed
+- A wrong password no longer shows *JOINED · WAITING FOR AN ADDRESS* before *THE NETWORK REFUSED THE PASSWORD* (seen on a
+  Gen 2). The link is already up while the password is being checked; the page now says JOINED once `wpa_supplicant`
+  reports `COMPLETED`, and never CONNECTED during a handshake. The simulator's `net bad_password` raises the carrier too.
+#### Added
+- **SYSTEM › WI-FI** shows the saved network, whether the machine is connected (and its address), and why not: the
+  password was refused, the network was not found, or there is no Wi-Fi module (`wlan0`). **CHANGE** lists the networks
+  in range (signal, padlock, the saved one ticked; WEP / WPA3-only / 802.1X greyed); a tap asks for the password (shown
+  as `*`, an eye shows it) on the PRESETS keyboard, now with capitals, digits and every printable sign. With no network saved or Wi-Fi
+  off, the list starts Wi-Fi just to scan (no network joined until CONNECT). **CONNECT** saves them to
+  `config.json` the way the stock UI does (one write, backups, the log has lengths only) and tells the running
+  `wpa_supplicant` to RECONFIGURE over its control socket — no restart, no kill.
+- **DIAGNOSTICS:** the NET line says *NO WLAN0* when the interface never appeared.
+#### Documentation
+- [docs/ui-guide.md](docs/ui-guide.md) §31.
+
+## [6.29] — 2026-12-16
+**PRESETS: every CoffeeSense tag you tap is kept in a library of bean recipes; make your own, edit them on the screen
+with an on-screen keyboard, apply them without a tag, and write them to a tag in the stock format (BETA) — never over
+another recipe by accident. Brewing shows weight, first drops and flow instead of the ≈BAR estimate, grind and brew can
+stop by time, V4.0.6 controllers show EXTRACTION again, and Meraki+ and the installer warn before a stock update would
+replace Meraki+.**
+**Hardware status:** a development build of this source (version string V6.28) ran healthy on a Gen 1 machine on
+2026-12-16 (installer health check: no restart in 60 s, controller link live). Writing tags (PRESETS, roast date) is
+not yet verified on hardware — hence the one-time BETA note before the first write. The UI's decisions are covered by
+the selftest (`st_pe`), the helper's write path by `tests/test_nfc.py` against the fake chip, and both together by the
+`presets_write_chain` scenario (the real helper's fake-reader TEST build). Hardware checks HW14–HW20 in
+[docs/presets-spec.md](docs/presets-spec.md) §12.
+### On the machine
+- PRESETS: every tapped tag is kept
+- Make, edit and APPLY presets
+- WRITE TAG in stock format (BETA)
+- Brew: WEIGHT, DROPS, FLOW (#22)
+- Grind and brew by time
+- V4.0.6: EXTRACTION shown again
+- Warning before a stock update
+- Roast date: SAVE TO TAG
+- Shows where the NFC mark is
+- PRESETS one tap from HOME
+- Chart: flow + pre-infusion tick
+- SWITCH shows the right gesture back
+### Added
+- **Stop by time** ([ui-guide.md §30](docs/ui-guide.md#30-stop-by-time-grind-mode--brew-mode--time)): GRIND MODE = TIME
+  (the stock setting; blocked up to v6.28 with *GRIND = TIME · USE STOCK UI*) with a GRIND TIME, and a new BREW MODE =
+  TIME with a BREW TIME (from the start, pre-infusion included; the stock UI has no brew by time). Meraki+ sends the
+  STOP at the set time to 0.1 s; the start frame carries the controller's own limit just past it as a backstop
+  (word 5 / 13 = ceil + 1; word 23 = 99 g in BREW TIME) and puts stock's values back after the run. The times live in
+  Meraki+'s own file `/new_customer/merakiplus/timing`. Requested on Reddit.
+- **PRESETS editor** ([presets-spec.md](docs/presets-spec.md) §4.3–§4.4, §7): a preset has its own page — name and
+  roaster (keyboard), DETAILS (type, origins, elevation, process, roast, flavours, picture as pick lists with the writer
+  application's catalogue and thumbnails), the four recipe tiles (number view), tag space, WRITE TAG | APPLY, MORE
+  (UPDATE FROM MACHINE, MAKE A COPY, DELETE). Every change is saved to the library at once and never touches the machine.
+- **On-screen keyboard** (`X_KBD`): QWERTY (+ ÆØÅ in Danish), a 123 layer, the key enlarged under the finger, ⌫ repeat, field and
+  tag-space limits live.
+- **Writing a recipe to a tag** (§6): the UI builds the writer application's JSON byte for byte; the helper gains
+  `wscan` / `write` / `undo`, AES-128-CBC encryption, read-back of every block, an undo store and resuming a cut-off
+  write. Blank and own tags are written at once; another recipe is saved to PRESETS first and replaced only after a
+  1.5 s hold, bound to that tag's UID and payload CRC; data, locked and other tags are refused.
+- SIM: pages `pcard` / `pdet` / `pick`, ctrl `lib` ops `write` / `new`, ctrl `kbd`, state `lib.open` and
+  `shown.kbd` / `number` / `more` / `write`; scenarios `presets_edit` and `presets_write_chain` (sim/CONTRACT.md v6.29).
+- **NFC is BETA:** the first WRITE TAG (a preset or a roast date) opens a one-time note: the stock UI can only read
+  tags, writing them is new and in development, every write is checked, problems go to GitHub. GOT IT goes on to the
+  write and is kept in `/new_customer/merakiplus/nfc-beta` (SIM: `nfc_beta` in `shown.x`; scenarios start with it seen
+  unless `"nfc_beta_unseen": true`).
+### Changed
+- **No more ≈BAR** ([#22](https://github.com/thomasgrastein/merakitech-plus/issues/22), thanks wilkinsm89): word 51 is
+  the controller's metered electrical power in 0.1 W (`power_p1`) for the whole machine, not a pressure, so the ≈BAR
+  figure was scaled power and read ~25 % high on 120 V machines. A brew now shows WEIGHT · DROPS (time to the first
+  drops) · FLOW g/s; the gauge is weight / target; the chart is the flow area + the weight line with a tick where
+  pre-infusion ended; the shot result shows WEIGHT · DROPS · BREW TEMP. DIAGNOSTICS: POWER · WORD 51 in W + the raw
+  word (replaces PRESSURE · ESTIMATE). The chart tap toast is gone. SIM state: `power_w`, `w51`, `first_drops_ms`,
+  `pre_end_ms` replace `press`; the result's `bar` is now `first_drops_ms` / `pre_end_ms`.
+- **PRE-INFUSION → EXTRACTION on V4.0.6 controllers** ([#36](https://github.com/thomasgrastein/merakitech-plus/issues/36),
+  thanks defung): V4.0.6 never sets WORK_STA bit 9 (pump at full drive), so a brew showed PRE-INFUSION to the end. On a
+  controller that reports a version below 5.0, Meraki+ now switches to EXTRACTION once the pre-infusion time the
+  controller runs (word 113 hi; the config before the boot push) has passed since the brew bits came up, and at once
+  when pre-infusion is off; bit 9 still wins if it comes. V5.x and an unreadable version are unchanged.
+- The library card is a page of its own (`PG_PCARD`); DELETE moved into MORE (tap twice).
+- The reader sits under the machine's printed NFC mark, not behind the display (spec Q-P6 answered): the write view and
+  the empty library draw that mark (a bean in rings) and every placement text says *ON THE MARK*.
+- PRESETS list: `+ NEW` is the first row; a state word only when it says something (*ACTIVE*, *ON TAG*, *EDITED*).
+- The rim gauge is drawn on the presets screens only when it shows something (a number in its range, the hold to
+  replace, the write); no empty gauge behind the keyboard, MORE or the write view.
+- UPDATE FROM MACHINE needs two taps and is grey when nothing would change; DELETE ignores a second tap within 400 ms.
+- WRITE TAG with one missing field (*+ FLAVOUR*) opens that field instead of the write view.
+- PRESETS is one tap from HOME at rest: the PRESETS pill (also with an empty library), or a round list button beside
+  an active bean's pill or the cleaning reminder.
+- **Roast date to a tag:** SAVE TO TAG on the roast date wheels opens the same write view as a preset (WRITE ROAST
+  DATE, the bean's name): *place the tag on the mark* with the date, then *written and checked* or *not written* with
+  the reason and *roast date saved here, not on the tag*. Only the bean's own tag is written. The date used to be sent in
+  the background with a toast. SIM: `shown.write.roast`.
+- **Where the mark is:** the write view and the empty PRESETS page draw the machine as the manual does (line art,
+  front, a little from above): the water tank behind, the hopper and the steam wand fading out at the sides, the brew
+  column with the mark in amber on its top behind the display. A bag of coffee with the tag on its label comes down
+  onto the mark and the mark answers; when the tag moved, the bag is lifted off to the side and the mark's ring breaks. The
+  empty PRESETS page shows the bag above the mark. The write view's text sits lower to make room.
+- **One wording for writing a tag:** WRITE TAG / place the tag on the mark everywhere; a library card's last line is the
+  preset's origin only (*read from a tag*, *made here*), without the tag's UID.
+### Fixed
+- SIM state: the page key and the view key tables had fewer entries than pages / views (an out-of-bounds read on the
+  newer ones).
+
+### Stock updates
+A stock update goes where the boot flag points, not into the running slot. Without the flag it lands in slot B and
+replaces Meraki+ ([#43](https://github.com/thomasgrastein/merakitech-plus/issues/43)). Display and installer text only:
+no new frame, no new device write.
+#### Changed
+- **BOOT UI** says where a stock update goes: *STOCK OTA KEEPS MERAKI+* · *OTA UPDATES THE ORIGINAL UI* for MERAKI+, and for ORIGINAL in amber
+  *STOCK OTA REPLACES MERAKI+* · *PICK MERAKI+ BEFORE AN OTA* (before: *OTA MAY OVERWRITE THIS*).
+- **SWITCH TO ORIGINAL NOW** without the boot flag shows an amber pill, *UPDATING STOCK? TAP HERE FIRST*, instead of
+  *FRESH START · READS CURRENT CONFIG*. It opens **UPDATING STOCK?**: set BOOT UI to MERAKI+ before switching, otherwise
+  the update replaces Meraki+, and we suggest waiting until the update is confirmed on GitHub. Its SET BOOT UI opens BOOT
+  UI with MERAKI+ picked, and SAVE returns to SWITCH, now without the pill.
+- **Installer:** `status` has a *stock updates* line (slot A and Meraki+ kept, or WOULD REPLACE Meraki+ and how to avoid
+  it). When the stock UI runs from slot B, `status` explains that layout instead of the plain "install again" advice, and
+  `install` warns that it replaces that stock UI (backup kept). An install without `--persist` ends with the reminder.
+- **The gauge is no longer a backdrop.** System views (BOOT UI, SWITCH, UPDATES, REMOTE ACCESS, the bean card, the exit
+  reminder, the cleaning view before it is armed) and choice editors (ON/OFF, a language, a mode) have no ring. It stays where
+  it measures: HOME while something runs, the editor of a number (also a preset's), writing a tag, the cleaning timer.
+- **Two-value choices are two buttons.** OFF/ON, WEIGHT/TIME, AUTO/MANUAL, °F/°C, 12/24 H, ENGLISH/DANSK and BOOT UI's
+  ORIGINAL/MERAKI+ show both values side by side; a tap picks one. No −/+ and no big value text for a choice of two.
+#### Fixed
+- **SWITCH TO ORIGINAL NOW** named the old gesture back to Meraki+ (*3 LONG PRESSES · TOP LEFT CORNER*). It now
+  says *BACK HERE: HOLD THE CENTER* · *ONE FINGER · 5 S*, the switcher's default since v6.12. The BOOT UI footer no
+  longer points to *BOOT.md §7*.
+#### Documentation
+- [docs/compatibility.md](docs/compatibility.md#stock-updates): *Stock updates*, with the way back when an update already
+  went into slot B; README *Security and OTA*.
+- [docs/boot.md](docs/boot.md) §7 and [docs/ota-plan.md](docs/ota-plan.md) §2.3 corrected from the `-69` → `-70` report:
+  slot A keeps the older stock UI, that update shipped no `demo.sh`, and the surviving switcher takes the vendor program in
+  slot B for Meraki+.
+
+## [6.28] — 2026-12-13
+**The shot time is the big number while you brew and after, the brew temperature reads like the stock UI, telnet is
+closed while Meraki+ runs, and a calmer HOME with an illustrated cleaning guide.**
+**Hardware status:** the brew temperature is verified on a Gen 1, 230 V machine (stock 1.1.1-69, controller V5.1.4). The
+release's development build ran on the same display on 2026-12-13: the installer found telnet closed, SYSTEM › REMOTE
+ACCESS opened it, and the shot time stayed the hero after a brew.
+### On the machine
+- Shot time is the big number
+- Brew temp reads 5 higher, as stock
+- Same heat in the cup as before
+- Telnet closed while Meraki+ runs
+- REMOTE ACCESS opens it for 15 min
+- Above 96: pick a new brew temp
+- Stock 85-89 no longer blocks starts
+- Pull down from the top for SYSTEM
+- Buttons clear of rings and chart
+- Flow in g/s, target ratio shown
+- Cleaning steps now illustrated
+- Swipes follow; START is one tap
+
+### Shot time while brewing
+**While brewing and after it, the big number is the shot time.** Display only: no new frame; one new sub-line string (*DOSE 18.0 G · 1:2.0*). Seen on a machine (development build, 2026-12-13). Details: [docs/ui-guide.md](docs/ui-guide.md) (HOME per phase).
+#### Changed
+- **Brewing shows the shot time as the hero** ([#37](https://github.com/thomasgrastein/merakitech-plus/issues/37)): during
+  pre-infusion and extraction the big number is the time since the brew start (*TIME* / *TID*, in S). The weight stops the
+  shot by itself (*STOPS AT 36.0 G* stays as the sub-line), so it moves to the first stat field: WEIGHT · ≈BAR · FLOW (with
+  steam on top: WEIGHT · ≈BAR · MILK). The gauge, the inner weight/target ring and the chart are unchanged. Grind and hot
+  water keep the weight as the hero.
+- **The shot time stays the hero after the shot** (DONE and the persistent shot result): *TIME* · the shot's duration in
+  S, the yield stays in the first stat field (WEIGHT · ≈BAR · BREW TEMP), and the sub-line is the dose and the real ratio,
+  *DOSE 18.0 G · 1:2.0* / *DOSIS 18.0 G · 1:2.0* (before: the yield was the hero again, *DONE IN 28.9 S · 1:2.0*, stats
+  DOSE · ≈BAR · BREW TEMP). Nothing jumps when the shot ends: the time and the weight stay where they were.
+#### Tests
+- Issue #37: two new self-test checks (time hero + WEIGHT stat during pre-infusion and extraction, not during grind / water;
+  updated: the time stays the hero at DONE / on the result, WEIGHT first, dose + ratio in the sub-line); the concurrent-steam, dead band and signed-tare checks read the brew weight
+  from the WEIGHT stat field.
+
+### Brew temperature like the stock UI
+**Brew temperature like the stock UI: the same number, the same range.**
+**Hardware status:** verified on a Gen 1, 230 V machine (stock 1.1.1-69, controller V5.1.4): Meraki+ and the stock UI show
+the same brew temperature. Read from the stock display program (builds 1.1.1-69 and 1.1.1-70); a 120 V owner's machine on
+1.1.1-70 agrees (a stored 830 that the stock UI shows as 88 °C).
+**BREW TEMP is now shown and limited exactly like the stock UI. Nothing changes in the cup for a value both accept.**
+Details: [docs/ui-guide.md](docs/ui-guide.md) §4.1, [docs/dev/PARITY.md](docs/dev/PARITY.md) (setting 4).
+#### Fixed
+- **The number.** The stock UI stores the brew temperature 5.0 °C below what it shows (it stores roller × 10 − 50 and
+  shows the stored value + 5.0 °C). Meraki+ showed the stored value, so the same setting read 5 °C lower than on the
+  stock UI: the stock default was *87.0°* in Meraki+ and 92 °C on stock. Meraki+ now adds the 5.0 °C wherever the set
+  temperature is shown: the BREW TEMP row and editor, *BREWS AT 92.0°* / *HEATING TO 99.5° · BREWS AT 92.0°* on HOME, and
+  BREW TEMP in the shot result. Your stored value and what the controller gets do not change — only the number does.
+  Measured temperatures (boiler, group) are unchanged.
+- **The range.** The stock roller is 85–96 °C, which is 800..910 stored. Meraki+ accepted 850..960. A stock setting of
+  85–89 °C was therefore reported as *CONFIG OUT OF SPEC* and blocked every start until it was raised (reported by an owner
+  on stock 1.1.1-70; it happens on 1.1.1-69 too). It is now accepted and shown as on stock.
+- **The top end.** 92.0–96.0 in Meraki+ up to v6.27 sent 920..960 to the controller — up to 5 °C hotter than the stock
+  brew-temperature page can set. BREW TEMP now ends at 96.0 = 910. **If you had saved 92.0 or more in an earlier version,**
+  the row is *OUT OF SPEC* after the update and starts are blocked until you open BREW TEMP and pick a value (96.0 is the
+  highest; your old 92.0 is now called 97.0 and is no longer offered).
+#### Changed
+- **CoffeeSense tags:** a tag's temperature is the number BREW TEMP shows, so the bean card says *18.8 G → 36 G · 93°*
+  without the *(SET 88.0°)* it used to add. Tags from 85 to 96 °C are applied (before: 90 to 101); a tag above 96 °C is
+  shown but its temperature is not set.
+- No frame, write band or guard changed. The frame policy's range for word 11 follows the setting (800..910).
+#### Tests
+- UI self-test **745 / 0** in English and Danish (merged with the shot-time change above); `sim/selftest.py` 208 / 0; all
+  81 end-to-end scenarios pass; the
+  settings matrix scenario regenerated from the corrected `sim/fixtures/parity_spec.json`.
+- On the machine (Gen 1, 230 V, stock `1.1.1-69`, controller `V5.1.4`): BREW TEMP, HOME, the shot result and the stock
+  UI all show the same brew temperature.
+
+### Telnet closed while Meraki+ runs
+**The display's open root shell (telnet, port 23) is closed while Meraki+ runs. You open it from the screen for 15 minutes
+when you need it.** Not yet verified on a machine. Details: [docs/remote-access.md](docs/remote-access.md),
+[docs/ui-guide.md](docs/ui-guide.md) §29.
+#### Added
+- **Telnet is stopped while Meraki+ runs.** Once a second, Meraki+ stops any telnetd it did not start itself, but never
+  while a session is connected to port 23. The installer that started Meraki+ therefore finishes first, and its telnet
+  closes when it disconnects. In a slot-B boot the first check runs before Wi-Fi is up. The firmware starts telnet at
+  every boot from a RAM file system, so it cannot be closed for good.
+- **SYSTEM › REMOTE ACCESS** (the last row of SYSTEM). OPEN starts the display's own busybox telnetd for 15 minutes. While
+  a session is connected, the window is extended a minute at a time, at most 1 hour after OPEN. CLOSE NOW stops every
+  telnetd at once. The window survives a reload into a new release or a restart, but not a power cycle. Read-only mode
+  leaves telnet alone (*AS STOCK*).
+- **Recovery is kept.** When Meraki+ exits in order (SWITCH TO ORIGINAL NOW, run.sh mode, SIGTERM), it starts the
+  vendor's `telnetd -l sh` again if none runs. The launcher (version 2) does the same before it falls back to the stock
+  UI.
+- **Installer:** after an install, it asks Meraki+ to close telnet as soon as the installer has disconnected, and says
+  so. If port 23 refuses the connection, `install.sh` and `--scan` now tell you to open REMOTE ACCESS on the screen.
+#### Known limits
+- Whenever the stock UI runs, telnet is open, as before: every boot without `--persist`, after a revert, after the stock
+  fallback.
+- A Meraki+ that freezes without crashing now leaves no telnet. With `--persist` that holds after every power cycle, until
+  the freeze is gone.
+#### Tests
+- UI self-test **758 / 0** in English and Danish, with a new section *remote access*. Previews 176–179.
+- `tests/test_launcher.py`: the stock fallback restores telnet only when none runs, and `--dry` starts nothing.
+- `tests/test_installer.py` scenario `remote_access`.
+- `sim/selftest.py`, all 81 end-to-end scenarios (`ia_navigation` counts the new row), the switcher test and
+  `tests/hygiene.py` pass.
+
+### UI polish, illustrated cleaning guide
+**Buttons that stay clear of the gauge, a brew that reads like a recipe, and a cleaning cycle that shows what to do on the
+machine itself.** Display only: no new frame, no new setting. Details: [docs/ui-guide.md](docs/ui-guide.md) §3, §18.2,
+§28.
+#### Changed
+- **STOP / HOLD STEAM while something runs** sit in the action dock, the gauge's open bottom (y 392..432; one pill
+  156 × 40, two pills 124 × 40 with 10 px between them). Before, the 54 px pills at y 342 reached into the weight ring,
+  its ticks and the chart.
+- **START on a feature page is a tap** (before: HOLD TO START, a 650 ms hold). Opening the page is the deliberate step.
+  It starts on release with the same frames as the HOME icon's hold; a drag that begins on it starts nothing. HOME's
+  icons and HOLD·STEAM keep the hold.
+- **SYSTEM hangs above HOME:** pull down anywhere above the icons (or tap the handle at the top edge) and it comes down
+  with the finger; push it up from its bottom handle or its header and it goes back. The gear at the bottom is gone.
+- **Drags move what they hold:** the swipe back and a header pulled down carry the view with the finger, over the real
+  screen it returns to; let go short of half way and nothing changes (an editor keeps its value). Taps that change the
+  page use the same motion. A flicked list keeps going and slows down. The ring on every touch is gone.
+- **HOME at rest has no phase chip** (before: *READY* / *HEATING UP*): each icon's ring already shows its boiler's
+  readiness and the sub-line says where the boiler heats to. Errors, offline, sleep and the result keep their chip.
+- **HOME while something runs and on a result** uses a compact grid: hero, sub-line, stats and chart no longer touch; the
+  chart has no caption row (the ≈BAR label has the pressure area's colour). Each stat's unit is small and grey.
+- **FLOW is grams per second** in the cup (the slope of the weight over the chart's last second); before, the flow meter's
+  raw count.
+- **The brew's sub-line states the ratio:** *STOPS AT 36.0 G · 1:1.9* (target ÷ the shot's dose — its measured grind,
+  else GRIND DOSE).
+- **SYSTEM › CLEANING** is led by line drawings of the machine, drawn from its manual and photos in one camera: the blind
+  basket going in, a teaspoon of detergent, locking in the portafilter (front-left to straight forward), the extract lever
+  moving right, a cut-away of the back-flush (water down while the pump runs, back up through the screen in the pause),
+  rinsing the blind basket and brushing the shower screen. PREPARE and DONE step through their pictures every 3 s, with
+  the step's number and dots. Under each picture: what to do, then one line of context. *DONE* has a green check.
+- **STOP in the running cleaning cycle** is the same red pill as on HOME (before: crema).
+- **The splash shows the machine:** a front view in the cleaning pictures' line style above *MERAKI+* and the version; it
+  eases in (the picture rises while it fades in, its display lights, then the text) and has no ring. *CONFIG LOADED* and
+  the tagline are gone; *CONFIG MISSING* still shows, in amber.
+#### Added
+- **Illustration format:** `src/illus/*.ill`, small text vector files (fills, round strokes, arcs, animation groups) in the
+  UI's colour roles, drawn by the UI's own anti-aliasing; `tools/gen_illus_h.py` builds `src/merakiplus_illus.h`
+  (`--check` verifies it is current).
+
+### Installer
+- **Easier install on Windows** (and anywhere without git): every release carries **`merakiplus-installer.pyz`**, the
+  installer in one file (a zip of `tools/merakiplus.py`, built by `tools/make_pyz.py`). With Python 3.8+ it runs by a
+  double-click on Windows, or `python3 merakiplus-installer.pyz` elsewhere. It is byte-reproducible, listed in the signed
+  manifest, and `tools/sign_release.py` rebuilds it from the release commit and compares it before signing.
+- **Guided mode:** the installer without options (`./install.sh`, `install.cmd`, the `.pyz`, a double-click) asks for
+  the display's address or — only if the user chooses it — searches the network, shows what is installed in plain
+  words, then offers install / update, check and remove in a menu (arrow keys or numbers) that comes back after each
+  action. Options are plain questions, the output is plain steps (every detail is in the log), the command it runs is
+  shown, and on Windows the window waits for Enter before it closes.
+- **`--scan` finds displays on Wi-Fi:** it waited 0.6 s per address, too short for a display in Wi-Fi power save; now
+  4 s, with the addresses checked in parallel (about 10 s for a /24).
+- **Windows:** `install.cmd` / `revert.cmd` run the installer from PowerShell or the Command Prompt. Typing `./install.sh`
+  there opened the script in another window that closed at once, hiding every message. `.gitattributes` keeps the `.sh`
+  scripts LF in a Windows clone (bash in WSL / Git Bash fails on CRLF).
+- Hints such as "run ./revert.sh" name the way the installer was started (`.pyz`, `install.cmd` or `install.sh`).
+
+## [6.27] — 2026-12-09
+**Boilers that show when they are ready, the back-flush cleaning cycle with a monthly reminder, the net weight for
+manual hot water, and a changelog on the machine.**
+**Hardware status:** not yet verified on a machine. The cleaning cycle is read from the stock display program and the
+controller firmware (V5.1.4).
+### On the machine
+- Boiler buttons fill as they heat
+- Cleaning cycle under SYSTEM
+- Changelog in UPDATES, scrollable
+- Net weight for manual hot water
+- Starts wait for their boiler
+- At rest: big clock, three temps
+- No hold-progress rings or fills
+- Start cleaning, then move the lever
+- Lever back or STOP ends cleaning
+- Monthly cleaning reminder
+
+### Boiler readiness
+**Every button that needs a boiler shows whether that boiler is ready, and waits for it.** Display and guard only: no new
+frame, the same ready points as the stock UI. Details: [docs/ui-guide.md](docs/ui-guide.md) §27.
+#### Changed
+- **Readiness rings:** BREW and WATER (brew boiler) and STEAM (steam boiler) have a ring on the icon's edge — amber and
+  filling while the boiler heats (the icon and its target dimmed; each temperature is shown once, in the stats); full in the feature's
+  colour when ready.
+  GRIND (no boiler) always has the full ring; while something else runs the rings are dimmed. The ring stays 7 px clear of
+  the text under it and 8 px of its neighbour.
+- **Starts wait for their boiler:** a hold on BREW / WATER / STEAM (or HOLD TO START, or HOLD·STEAM during a brew) while the
+  boiler heats sends nothing and says *BREW BOILER HEATING* / *STEAM BOILER HEATING*. Ready = the stock UI's: brew boiler ≥
+  BREW TEMP − 2.0 °C (the chip's HEATING UP → READY point), steam heat stage word 63 = 100. On the feature page HOLD TO
+  START is an amber heating bar (*HEATING · 63 %*) and the live line keeps its temperatures, in amber.
+- **HOME at rest has no gauge:** the arc and its marker are only shown while something runs (and on a result). The sub-line
+  explains the boiler: *HEATING TO 99.5° · BREWS AT 87.0°* while heating, *BREWS AT 87.0°* when ready — the controller holds
+  the boiler at BREW TEMP + 12.5 °C ([docs/water-dosing-compat.md](docs/water-dosing-compat.md) §1.5). The hint line *HOLD =
+  START · TAP = SETTINGS* is gone (the rings say it).
+- **READY and HEATING UP are a standby face:** the clock is the hero, the date above it, *BREWS AT 87.0°* (heating: *HEATING TO
+  99.5° · BREWS AT 87.0°*) below; the small clock at the top steps aside. Without a set clock the wordmark. Sleep, error, bean
+  container and offline keep the boiler temperature. Put something on the scale and the hero becomes its weight (*ON THE
+  SCALE*, ≥ 2.0 g for 0.4 s); empty it and the clock returns after 1.5 s. The chart field is empty at rest (no dashed
+  baseline, no maintenance-pulse ticks); hints and the chart during activities stay. The stats at rest are the three
+  temperatures, GROUP · BREW · STEAM (before: GROUP · STEAM · WEIGHT).
+- **No hold progress:** the ring that filled around a held icon and the fill of HOLD TO START / HOLD·STEAM are gone — the
+  finger covers them. The sub-line still says what the hold will do; STOP appears when the start is accepted.
+#### Fixed
+- **The scale face kept the last start's tare:** the controller tares the brew scale when a brew or hot water starts and keeps
+  that zero afterwards, so after hot water into a 40 g cup a 100 g object read 60 g at rest. A steady reading ≥ 2 g below zero
+  for 1.5 s at rest (nothing on the scale) now re-zeroes the scale face; the next brew / water start drops that zero again.
+  Display only: no tare is sent. Self-test check *stale tare* (fails without the fix: 60.0 g).
+#### Tests
+- UI self-test section *boiler readiness* (14 checks: the guard's ready points, nothing sent while heating, labels and rings,
+  the sub-line, no gauge at rest, the clock face, the scale face, the rest stats, ring clearance, the heating bar in both
+  languages); scenario `boiler_heating_blocks_start`;
+  `idle` checks the rings instead of the rest gauge; previews 155–162.
+
+### Cleaning cycle
+**The back-flush cleaning cycle, as in the stock UI: *SYSTEM › CLEANING*.** One new frame use — the stock UI's own arm word
+(word 20 = 1), only from that view; the extraction lever starts the controller's program. Closes issue #25. **Read from the
+stock display program and the controller firmware (V5.1.4); not yet verified on a machine.** Details:
+[docs/ui-guide.md](docs/ui-guide.md) §28, [docs/protocol.md](docs/protocol.md) §5.3.
+#### Added
+- **SYSTEM › CLEANING** (the last row of SYSTEM): the three preparation steps (blind basket, detergent, lock in), START,
+  *MOVE THE LEVER* with a 15-second countdown, then the cycle with the seconds left and the pump pulse (1–4 of 4), and
+  *DONE* / *STOPPED* with AGAIN for the second run without detergent. English and Danish.
+- **Illustrations:** a cleaning icon (two sparkles) in the view's title, the HOME pill and the row's *DUE*; the three
+  preparation steps have numbered rings; *MOVE THE LEVER* has a small slider whose knob moves to the right; the running
+  cycle shows one dot per pump pulse (also on *DONE*, green, and *STOPPED*).
+- **STOP on the screen** while the cycle runs (the stock running page has none; the lever still stops it too).
+- **Cleaning reminder** (Meraki+'s own; the stock UI has none): the day of the last finished cycle is kept in Meraki+'s own
+  file `/new_customer/merakiplus/clean`. A month later HOME shows a pill, *CLEANING IS DUE* with the cleaning icon (a tap opens the view), and the
+  CLEANING row says *DUE*; otherwise the row shows the age of the last run. A fresh install starts counting on its first
+  day with a set clock. *SYSTEM › SCHEDULE › CLEANING REMINDER* (default ON) turns the reminder off.
+#### Changed
+- **Frame policy:** word 20 = 1 is allowed with the new intent `I_CLEAN`, given only by the cleaning view's START / AGAIN.
+  Everything else about word 20 is unchanged: no other code path can set it. `CONTRIBUTING.md` rule 4 and
+  [docs/safety.md](docs/safety.md) say so.
+- **Fail-safe disarm (word 20 = 0):** after 15 s without the lever, on CANCEL / STOP, when the view is left, when the arm
+  is not confirmed, when a cycle outlasts 40 s, at exit, and whenever the controller reports the cycle armed while the
+  view is not showing one (for example left armed by the stock UI).
+- **While armed or running:** every other start, SAVE, the switch to the stock UI, the power button and auto off are
+  held, and the boot push waits. START is refused while an error is shown, while something runs, during sleep, without a
+  link and while the lever is already on. The cycle's pump pulses are not shown as a brew.
+- **STOCK UI › CLEANING REMINDER is now HIDE CLEAN GUIDE:** the config flag `clearTip` is the stock cleaning tutorial's
+  "don't show next time" box, not a reminder. Same flag, same values; only the label and its note changed.
+- **Register map corrected:** word 20 is the cleaning arm word (not a water target) and word 45 is the debounced
+  extraction lever (not a flow meter) — [docs/registermap.md](docs/registermap.md), [docs/protocol.md](docs/protocol.md) §5.3.
+#### Tests
+- UI self-test section *cleaning cycle* (policy, the whole cycle, AGAIN, arm timeout, lever back, STOP, chevron, view
+  left, reply order, a stale arm, the refusals, no ACK, layout — in both languages); scenarios `backflush_clean` and
+  `backflush_stop`; section *cleaning reminder* and scenario `backflush_reminder`; `mcu_sim.py` models the controller's
+  program and the lever; previews 163–171.
+
+### Changelog on the machine
+**What changed in each release, on the display: *SYSTEM › UPDATES › CHANGELOG*.** Display only; nothing is downloaded.
+Details: [docs/ui-guide.md](docs/ui-guide.md) §25.
+#### Added
+- **SYSTEM › UPDATES › CHANGELOG:** a scrollable page with the `### On the machine` notes of every release, newest first,
+  each under *V6.27 · 9 DEC 2026*. They are built into the UI from this file (`src/merakiplus_changelog.h`, generated by
+  `tools/gen_changelog_h.py`; `tests/hygiene.py` fails when they disagree), so every build carries its own notes and
+  those of every earlier release from v6.26. *RUNNING NOW* marks the release that runs, *INSTALLED* every other one with
+  a directory in `rel/` (an installed release without built-in notes says *NO NOTES ON THIS MACHINE*); a release CHECK
+  NOW found comes first, *AVAILABLE* / *STARTS AT NEXT START*, with all of its signed notes. The entry is a pill under
+  UPDATES' buttons (also when UPDATES is locked); the chevron or a swipe right goes back to UPDATES.
+#### Changed
+- **Up to 12 notes lines per release** (was 4), each still at most 36 ASCII characters: `tools/release_notes.py`,
+  `tests/hygiene.py` and `sign_release.py` (through `release_notes.py`) accept 1–12, and `merakiplus_upd` passes up to
+  12 lines (`notes1`..`notes12`). The install view shows up to four; with more it shows three and *+9 MORE · CHANGELOG*,
+  which opens the CHANGELOG. A v6.26 display shows the first four, so the most important lines go first.
+#### Tests
+- UI self-test section *CHANGELOG* (8 checks: the built-in table, RUNNING NOW / INSTALLED / no notes, an available
+  release's 12 lines, the pill, scrolling, back to UPDATES and to the install view, the locked view, EN + DA fit);
+  `tests/test_ota_fetch.py` (12 of 14 lines kept), `tests/test_upd.py` (12 accepted, 13 refused); previews 172–175.
+
+### Manual hot water
+#### Fixed
+- **Manual hot water:** HOME shows the dispensed weight when the controller includes the cup in its reading.
+  The live display, curve and result use the same zero while AUTO and the raw readings keep using the controller scale.
+  Only on controllers ≤ 5.1.2 (or an unreported version): > 5.1.2 tares the scale itself at every water start, so
+  there is no idle offset there — the same version gate as AUTO water.
 
 ## [6.26] — 2026-12-03
 **Results that stay, CoffeeSense tags with the bean on HOME, and updates from the machine's own screen.**
@@ -296,7 +796,7 @@ nothing changes. Details: [docs/time-scheduling.md §5.1](docs/time-scheduling.m
   The 588 / 0 also holds as a 32-bit ARMv7 binary (EN + DA). `schedule_prewarm` asserts `sched.auto_off = 30` before
   and after the first save (41/41; 39/41 against the v6.22 SIM). Full E2E **51/51 EN** and **51/51 DA**, quick E2E 5/5,
   `sim/selftest.py` 204/0, installer suite 140/140, launcher tests (96 power-cut states), switcher 55/0, hygiene +
-  bin/ drift OK (official zig 0.17.1). Details: [docs/dev/UI_v6.md CHANGES-v6.23](docs/dev/UI_v6.md#changes-v623).
+  bin/ drift OK (official zig 0.17.1).
 - **Not yet on a machine.**
 
 ## [6.22] — 2026-11-22
@@ -522,7 +1022,7 @@ Audio feedback: a start jingle and **one ready tone per boiler**. The stock audi
   ([docs/audio.md](docs/audio.md#3-hardware-check-and-the-v6181-fix)).
 
 ## [6.17] — 2026-11-20
-A UX audit of v6.16 and the redesign it led to: [docs/ux-audit-v617.md](docs/ux-audit-v617.md).
+A UX audit of v6.16 and the redesign it led to (the resulting page map: [docs/ui-guide.md §3](docs/ui-guide.md)).
 **Display and navigation only** — no UART frame, guard, limit or timing changed.
 ### Changed
 - **One page per function instead of settings lists.** Tap the grind / brew / water / steam icon on HOME

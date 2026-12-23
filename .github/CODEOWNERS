@@ -8,8 +8,11 @@
 /.github/                       @thomasgrastein
 /install.sh                     @thomasgrastein
 /revert.sh                      @thomasgrastein
+/install.cmd                    @thomasgrastein
+/revert.cmd                     @thomasgrastein
 /build.sh                       @thomasgrastein
 /tools/merakiplus.py            @thomasgrastein
+/tools/make_pyz.py              @thomasgrastein
 /tools/sign_release.py          @thomasgrastein
 /keys/                          @thomasgrastein
 /src/merakiplus_upd_keys.h      @thomasgrastein

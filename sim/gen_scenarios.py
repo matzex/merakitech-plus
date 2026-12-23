@@ -2,12 +2,11 @@
 """gen_scenarios.py — generates sim/scenarios/*.json (reproducible source).
 
 Scenario timelines are calibrated against mcu_sim's phase delays
-(grind/brew +0.39 s, water +0.18 s, steam +0.30 s) and the observed curves
-(BREW.md/HOTWATER.md/SESSION.md). The settings-save matrix is derived from
-parity_spec.json (min/max/step per parameter).
+(grind/brew +0.39 s, water +0.18 s, steam +0.30 s) and the observed machine curves.
+The settings-save matrix is derived from parity_spec.json (min/max/step per parameter).
 
-v6.5-scenarios (RECONCILE.md): the expectations assert merakiplus's GUARDED
-behaviour (UI_v6.md §4.1/4.3/4.5/4.6 + frame policy): PRE-INF. TIME = sub113
+The expectations assert merakiplus's GUARDED behaviour (docs/ui-guide.md §4.1/4.3/4.5/4.6 + frame
+policy): PRE-INF. TIME = sub113
 len1, GRIND MODE = sub2 len1, SAVE of an unchanged value = 'unchanged',
 PAUSE TIME locked, BRIGHTNESS 0 rejected, init/patch not exposed, error/blocked
 start = toast instead of an MCU safety stop, out-of-spec boot push = BLOCK.
@@ -21,7 +20,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import proto
 from proto import load_spec, load_baseline_config, pack112, pack113
 
 HERE = Path(__file__).resolve().parent
@@ -64,14 +62,39 @@ SCENARIOS.append(base(
      {"kind": "word", "word": 36, "t": 6, "window": 3, "value": 0},
      {"kind": "sim_log", "assert": "no_writes_between", "t0": 1, "t1": 11.5,
       "except_subs": [0, 1, 112]},
-     {"kind": "point", "t": 6, "point": [240, 8], "color": [98, 222, 168], "tol": 30},
-     # v6.5-scenarios: merakiplus's gauge arc (r 207-221) in the phase gradient — not
-     # the reference client's page band. Ref oracle: sim_ui_profile-ref.json.
-     {"kind": "point", "t": 6, "point": [240, 20], "color": [61, 163, 130], "tol": 30},
-     # v6.5-scenarios: dark vignette background w/ white hero text (the phase is
-     # shown in ring/chip/gauge) — not the reference client's phase-filled circle.
+     # boiler readiness: no gauge at rest (the arc r 207-221 is gone, the background shows) —
+     # the icons' readiness rings (r 23-26, on top at y 347) are full in each feature's colour (grind: always).
+     # Ref oracle: sim_ui_profile-ref.json.
+     {"kind": "point", "t": 6, "point": [240, 26], "color": [8, 9, 13], "tol": 20},
+     {"kind": "point", "t": 6, "point": [150, 347], "color": [174, 228, 112], "tol": 30},
+     {"kind": "point", "t": 6, "point": [210, 347], "color": [255, 142, 68], "tol": 30},
+     {"kind": "point", "t": 6, "point": [270, 347], "color": [70, 216, 230], "tol": 30},
+     {"kind": "point", "t": 6, "point": [330, 347], "color": [198, 152, 255], "tol": 30},
+     # Dark vignette background with white hero text (the phase is shown in
+     # ring/chip/gauge), not the reference client's phase-filled circle.
      {"kind": "region", "t": 6, "rect": [200, 200, 80, 80],
       "color": [32, 36, 42], "tol": 20}]))
+
+# ---------------------------------------------------------------- boiler readiness
+# Cold boilers (heat model): a start whose boiler is not ready is BLOCKED by act_guard — a toast
+# names the boiler, no start word is sent. Brew + water wait for word 40 >= word 11 - 2.0 °C (the chip's
+# READY point), steam for word 63 = 100. Once the brew boiler is ready the same brew start goes through.
+# (The state log's toast "text" is always the Danish string; "shown" is the UI language's.)
+SCENARIOS.append(base(
+    "boiler_heating_blocks_start", "Cold boilers: brew + steam starts BLOCKED until their boiler is ready; then the brew starts", 34,
+    [sim_ev(0.5, {"type": "boilers", "e": 700, "s": 900, "e_rate": 10.0, "s_rate": 3.0}),
+     snap(2.5, "heating"),
+     ui(3, "action", name="brew"),
+     ui(6, "action", name="steam"),
+     snap(20, "brew_ready_steam_heating"),
+     ui(21, "action", name="brew"), snap(25, "brewing")],
+    [{"kind": "phase_hold", "t0": 1.5, "t1": 14, "value": "HEAT", "min_ratio": 0.9},
+     {"kind": "toast", "t": 3.6, "window": 1.0, "contains": "BRYGKEDLEN VARMER OP"},
+     {"kind": "toast", "t": 6.6, "window": 1.0, "contains": "DAMPKEDLEN VARMER OP"},
+     {"kind": "word_hold", "word": 22, "t0": 1, "t1": 20, "min": 0, "max": 0},
+     {"kind": "word_hold", "word": 24, "t0": 1, "t1": 34, "min": 0, "max": 0},
+     {"kind": "phase", "t": 20, "window": 1, "value": "READY"},
+     {"kind": "phase", "t": 24, "window": 1.5, "value": "PRE"}]))
 
 # ---------------------------------------------------------------- sleep→wake
 SCENARIOS.append(base(
@@ -93,8 +116,8 @@ SCENARIOS.append(base(
      {"kind": "sim_log", "assert": "awake_write_seen"}]))
 
 # ---------------------------------------------------------------- grind (touch)
-# v6.5-scenarios: touch target via the layout hook ("grind") — the SIM build gives
-# merakiplus's real GRIND button (150,372), the reference client its own (130,160).
+# Touch target via the layout hook ("grind"): the SIM build gives merakiplus's real
+# GRIND button (150,372), the reference client its own (130,160).
 SCENARIOS.append(base(
     "grind", "Grind via TOUCH hold-for-start (650 ms): weight ramp → auto-stop", 17,
     [ui(2, "touch", layout="grind", ms=700),
@@ -115,10 +138,9 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 15.5, "window": 1.5, "value": "READY"}]))
 
 # ---------------------------------------------------------------- brew
-# v6.6 calibration (STEAMLIVE §3/§8): brew start +0.17 s (live), weight ramp
-# ~18.6 units/s from ~pre+2.75 s, predictive stop ~target-8 (352) → stop ~29.9 s
-# (before: 31.3). Three expectation windows adjusted 1:1 (check count unchanged):
-# word51 ext to 29.5; word39 max 365 (post-drip in the window); bit2 pulse from 29.5.
+# Calibration: brew start +0.17 s (live), weight ramp ~18.6 units/s from ~pre+2.75 s,
+# predictive stop ~target-8 (352) → stop ~29.9 s. Expectation windows: word51 ext to
+# 29.5; word39 max 365 (post-drip in the window); bit2 pulse from 29.5.
 SCENARIOS.append(base(
     "brew", "Brew: pre-infusion plateau (word51≈358, 6 s) → extraction (≈1346) "
             "→ predictive weight stop → post-drip", 40,
@@ -127,6 +149,9 @@ SCENARIOS.append(base(
     [{"kind": "phase_seq", "t0": 0, "t1": 40,
       "values": ["READY", "PRE", "EXT", "READY"]},
      {"kind": "phase", "t": 4, "window": 1.5, "value": "PRE"},
+     # the bit 9 pulse at 1.14 s is not the end of pre-infusion: no flash, and not the noted end
+     {"kind": "phase_hold", "t0": 2.8, "t1": 7.8, "value": "PRE", "min_ratio": 1.0},
+     {"kind": "state", "path": "pre_end_ms", "t": 15, "min": 5500, "max": 7500, "mode": "all"},
      {"kind": "phase", "t": 12, "window": 2, "value": "EXT"},
      {"kind": "word_hold", "word": 51, "t0": 3.2, "t1": 8.2, "min": 330, "max": 395},
      {"kind": "word_hold", "word": 51, "t0": 10.5, "t1": 29.5, "min": 1250, "max": 1500},
@@ -157,11 +182,10 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 12, "window": 1.5, "value": "READY"}]))
 
 # ---------------------------------------------------------------- steam auto
-# v6.6 (STEAMLIVE §5-6): display steam is the latch path (word24=1, no wand
-# gating); the wand switch is the flush path. The order is therefore display start
-# BEFORE wand down (wand first would start a flush, and the UI's guards would then
-# block the steam start — 'WAIT UNTIL THE ACTIVITY ENDS'). The expectations are
-# unchanged; the wand is still down for the whole steaming (as on the live machine).
+# Display steam is the latch path (word24=1, no wand gating); the wand switch is the
+# flush path. The order is therefore display start BEFORE wand down (wand first would
+# start a flush, and the UI's guards would then block the steam start — 'WAIT UNTIL THE
+# ACTIVITY ENDS'). The wand is still down for the whole steaming (as on the live machine).
 SCENARIOS.append(base(
     "steam_auto", "Steam w/ wand: milk ramp → AUTO stop at word48≥word25 (no stop write)", 40,
     [ui(2, "action", name="steam"),
@@ -180,7 +204,7 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 36, "window": 2, "value": "READY"}]))
 
 # ---------------------------------------------------------------- steam manual
-# v6.6: display start before wand down (same reason as steam_auto).
+# Display start before wand down (same reason as steam_auto).
 SCENARIOS.append(base(
     "steam_manual_stop", "Steam w/ wand → MANUAL stop (sub24 len8 word24=0) before setpoint", 12,
     [ui(2, "action", name="steam"),
@@ -197,7 +221,7 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 9, "window": 1.5, "value": "READY"}]))
 
 # ---------------------------------------------------------------- steam wand/flush
-# v6.6 NEW (STEAMLIVE §6-7): physical wand DURING brew = flush (latch=0):
+# Physical wand DURING brew = flush (latch=0):
 # work_sta 0x5327 (brew ∪ steam), word24=0, word46=1, NO auto-stop even though
 # the milk passes 650; stop on wand release; brew weight/flow continues
 # undisturbed; flush = NO UART writes.
@@ -239,9 +263,9 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 32, "window": 1.5, "value": "READY"}]))
 
 # ---------------------------------------------------------------- steam overshoot
-# v6.6 NEW (STEAMLIVE §5.2): cold milk (~12 °C) → ramp ~1.4 °C/s → AUTO stop
-# at 650 → thermal overshoot +3.9 °C: peak ~689 ~11 s after stop (exponential
-# approach), word24 cleared by the MCU ~0.18 s after the bits, cur1 ~7340 / word51 ~16650.
+# Cold milk (~12 °C) → ramp ~1.4 °C/s → AUTO stop at 650 → thermal overshoot +3.9 °C:
+# peak ~689 ~11 s after stop (exponential approach), word24 cleared by the MCU ~0.18 s
+# after the bits, cur1 ~7340 / word51 ~16650.
 SCENARIOS.append(base(
     "steam_auto_overshoot", "Cold milk → auto-stop 650 → overshoot peak ~689 "
                             "(+39) ~11 s after stop; cur1 7340 / word51 16650", 60,
@@ -267,7 +291,7 @@ SCENARIOS.append(base(
       "t0": 3, "t1": 42}]))
 
 # ---------------------------------------------------------------- faults E1/E2/E3
-# v6.5-scenarios: merakiplus's act_guard blocks start during an active error (DA toast
+# merakiplus's act_guard blocks start during an active error (DA toast
 # 'FEJL AKTIV · START SPÆRRET') — no start frame is sent, so the sim has no brew to
 # safety-stop. Ref oracle (unguarded start → MCU stop): sim_ui_profile-ref.json.
 SCENARIOS.append(base(
@@ -331,6 +355,50 @@ SCENARIOS.append(base(
     sim={"profile": "no_ack"},
     universal={"no_cmd6_fail": False}))
 
+# Drop write echoes after boot. The MCU applies PowerOff and reports word 0 = 0 before sleeping.
+SCENARIOS.append(base(
+    "autooff_missing_echo", "Auto off when the MCU applies PowerOff but drops the write echo", 14,
+    [ui(3, "idle", age_s=1797), ev(4, "sim", cmd="ack_profile", profile="no_ack")],
+    [{"kind": "power", "t": 4, "window": 0.5, "value": "on"},
+     {"kind": "state", "path": "sched.auto_off", "t": 4, "window": 0.5, "equals": 30},
+     {"kind": "sim_log", "assert": "write_words", "sub": 0, "words": [0, 0], "t0": 5.8, "t1": 7.5},
+     {"kind": "sim_log", "assert": "dvale_seen", "t0": 5.8, "t1": 7.5},
+     *[{"kind": "state", "path": path, "t0": 8, "t1": 13, "mode": "all", "equals": value}
+       for path, value in [("power.state", "off"), ("power.fails", 0), ("power.offs", 1),
+                           ("power.presses", 0), ("sched.auto_offs", 1), ("power.backlight_off", True)]],
+     {"kind": "sim_log", "assert": "acks_dropped_min", "value": 1},
+     {"kind": "sim_log", "assert": "no_acks_between", "t0": 5, "t1": 13}],
+    ui_only=True))
+
+# The silent link drops the commands themselves. The idle timer expires at 6 s.
+# Restore communication either during the retry window or after it expires.
+for recovered, restore in [(True, 8.5), (False, 12.5)]:
+    expect = [
+        {"kind": "state", "path": "power.state", "t0": 7, "t1": 8, "mode": "all", "equals": "turning_off"},
+        {"kind": "cmd6", "field": "retx", "op": ">=", "value": 2},
+        *[{"kind": "state", "path": path, "t0": 13.5, "t1": 15.5, "mode": "all", "equals": value}
+          for path, value in [("power.state", "off" if recovered else "on"),
+                              ("power.fails", 0 if recovered else 1), ("power.offs", 1),
+                              ("power.backlight_off", recovered), ("sched.auto_offs", 1),
+                              ("audio.n_start_jingle", 0)]]]
+    if recovered:
+        expect += [
+            {"kind": "sim_log", "assert": "write_words", "sub": 0, "words": [0, 0], "t0": restore, "t1": 10},
+            {"kind": "sim_log", "assert": "dvale_seen", "t0": restore, "t1": 10}]
+    else:
+        expect += [
+            {"kind": "cmd6", "field": "fail", "op": "==", "value": 1},
+            {"kind": "page", "t": 12, "window": 0.4, "value": "home"},
+            {"kind": "link_up_at", "t": 14},
+            {"kind": "sim_log", "assert": "no_writes_between", "except_subs": [], "t0": restore, "t1": 15.5}]
+    SCENARIOS.append(base(
+        "autooff_retry" if recovered else "autooff_timeout",
+        "Auto off after lost commands: " + ("retry succeeds on link recovery" if recovered else
+                                            "give up after five seconds and stay on HOME"),
+        16, [ui(3, "idle", age_s=1797), sim_ev(5.7, {"type": "link", "state": "silent"}),
+             sim_ev(restore, {"type": "link", "state": "up"})],
+        expect, ui_only=True, universal={"no_cmd6_fail": recovered}))
+
 # ---------------------------------------------------------------- offline
 SCENARIOS.append(base(
     "offline", "Offline (link silent for 5 s): UI shows OFFLINE → recovery on link up", 14,
@@ -343,7 +411,7 @@ SCENARIOS.append(base(
      {"kind": "phase", "t": 11, "window": 1.5, "value": "READY"}]))
 
 # ---------------------------------------------------------------- out-of-spec
-# v6.5-scenarios: merakiplus's frame policy rejects the WHOLE sub1 len30 block before
+# merakiplus's frame policy rejects the WHOLE sub1 len30 block before
 # the UART (BLOCK +1) — the sim never sees an out-of-spec value. Ref oracle
 # (boot push sends the values, sim logs range_violation): sim_ui_profile-ref.json.
 SCENARIOS.append(base(
@@ -424,7 +492,7 @@ SCENARIOS.append(base(
      {"kind": "work_sta_seen", "t0": 6.3, "t1": 7.8, "value": "0x0141"},
      {"kind": "phase", "t": 14.7, "window": 0.6, "value": "PRE"},
      {"kind": "phase", "t": 16.5, "window": 1, "value": "EXT"},
-     # v6.5-scenarios: window ends at 14.9 (not 15.0): the pressure jump to the
+     # Window ends at 14.9 (not 15.0): the pressure jump to the
      # extraction plateau is measured at 14.99-15.02 s at 8× — 10-20 ms margin.
      # merakiplus writes one state line per changed frame (up to 30/s), so lines
      # can land in the window's last milliseconds. Pure timing, not behaviour.
@@ -505,7 +573,7 @@ def gen_matrix():
                 "except_subs": [0, 1, 112]}
 
     def expected_words(pid, value, cfg_now):
-        """merakiplus's ACTUAL SAVE writes (UI_v6.md §4.1) — not parity_spec
+        """merakiplus's ACTUAL SAVE writes (docs/ui-guide.md §4.1) — not parity_spec
         word-for-word. The ref oracle lives in sim/sim_ui_profile-ref.json."""
         p = params[pid]
         if pid == "preinfusion_time":
@@ -536,7 +604,7 @@ def gen_matrix():
         for v in values_for(p):
             events.append(ui(t, "save", param=pid, value=v))
             if pid == "break_time":
-                # PAUSE TIME is LOCKED (UI_v6.md §4.5: MCU 0x1E10 overwrites
+                # PAUSE TIME is LOCKED (docs/ui-guide.md §4.5: MCU 0x1E10 overwrites
                 # word113 lo byte): no editor, SAVE rejected ('LOCKED'), no
                 # write, config unchanged.
                 expect.append(nowrite(t - 0.05, t + 0.8))
@@ -575,12 +643,12 @@ def gen_matrix():
             expect.append(nowrite(t - 0.05, t + 0.8))
             if pid in ("init_state", "lang_patch"):
                 # init/patch are not user settings and not exposed
-                # (UI_v6.md §4.5): the hook rejects ('LOCKED'), field unchanged.
+                # (docs/ui-guide.md §4.5): the hook rejects ('LOCKED'), field unchanged.
                 expect.append({"kind": "config", "field": p["config_field"],
                                "t": round(t + 0.8, 2),
                                "value": cfg[p["config_field"]]})
             elif pid == "backlight" and v == 0:
-                # BRIGHTNESS 0 is deliberately omitted (UI_v6.md §4.3: duty 100 =
+                # BRIGHTNESS 0 is deliberately omitted (docs/ui-guide.md §4.3: duty 100 =
                 # dark screen); the range is 1..10, SAVE rejected ('OUT OF
                 # RANGE'), config unchanged.
                 expect.append({"kind": "config", "field": p["config_field"],

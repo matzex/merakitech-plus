@@ -1,7 +1,7 @@
 # Signed releases — manifest, key custody, signing runbook
 
-Status: **implemented 2026-11-23** (OTA phase 2, see [ota-plan.md](ota-plan.md#phase-2--implemented-2026-11-23)).
-**v6.23 is the first signed release** (seq 1). Releases before v6.23 are not signed.
+**v6.23 is the first signed release** (seq 1). Releases before v6.23 are not signed. Design decisions and the on-device
+side: [ota-plan.md](ota-plan.md#phase-2--implemented-2026-11-23).
 
 Every Meraki+ release can carry two extra assets:
 
@@ -17,11 +17,10 @@ so a verified manifest also vouches for them.
 **CI cannot sign.** The private key never leaves the maintainer's computer; it is not in GitHub, not in CI secrets,
 not in this repository.
 
-**Draft → sign → publish** (from the first release after the security hardening; [release-process.md](release-process.md)):
-CI only builds a *draft* release, which is invisible to the public and has no git tag yet. The maintainer signs the
-draft and publishes it in the same step (§5), so no unsigned release is ever public. With immutable releases enabled
-on the repository, a published release — its assets and its tag — cannot be changed or deleted afterwards. (v6.23 and
-v6.24 were published first and signed 17-52 minutes later under the old flow.)
+**Draft → sign → publish** ([release-process.md](release-process.md)): CI only builds a *draft* release, which is
+invisible to the public and has no git tag yet. The maintainer signs the draft and publishes it in the same step (§5),
+so no unsigned release is ever public. With immutable releases enabled on the repository, a published release — its
+assets and its tag — cannot be changed or deleted afterwards.
 
 **Signed by default** (installer, same point in time): `./install.sh` refuses files that are not covered by a valid
 signed manifest (§4). `--allow-unsigned` is the explicit escape hatch for development builds.
@@ -46,6 +45,10 @@ The public key is [`keys/merakiplus-release.pub`](../keys/merakiplus-release.pub
 
 The files use the same format as OpenBSD `signify` (`untrusted comment:` line + base64 of `"Ed"` ‖ 8-byte key
 number ‖ key or signature); the key number is the first 8 bytes of SHA-256(public key).
+
+**Trust root.** A signature can only be checked with a key you already trust. The first download of the installer
+trusts GitHub and this repository; a clone you keep (and update only to release tags you choose) keeps its own pinned
+key and is not affected by later changes to the repository.
 
 ---
 
@@ -122,15 +125,14 @@ openssl pkey -in /Volumes/<usb>/merakiplus-signing/signing_ed25519.pem -noout   
   else changes.
 - **Passphrase forgotten / every copy lost:** the key is gone. Generate a new key (`tools/sign_release.py keygen`),
   pin its public key in the three places, release a new version. Installers from that commit on trust the new key;
-  displays (phase 3) learn it from a release installed by `install.sh`.
+  displays learn it from a release installed by `install.sh`.
 - **Key (and passphrase) possibly stolen:** generate a new key, **remove** the old key id from the three places,
   release, and publish an advisory (SECURITY.md). Releases signed with the old key are then refused by new installers.
-  Until displays verify on their own (phase 3), the companion installer of the new commit is the gate.
 - **Rotation without an incident:** add the new key next to the old one, release (signed with the old key), then sign
   the next releases with the new key, then remove the old key in a later release. The verifiers accept a list of keys.
 
-The plan's separate *cold backup key* ([ota-plan.md §6.1](ota-plan.md#61-signatures)) is not generated: the
-maintainer chose backup copies of the one encrypted key; rotation as above covers the rest.
+No separate cold backup key is generated: backup copies of the one encrypted key are kept, and rotation as above covers
+the rest ([ota-plan.md §13](ota-plan.md#13-decisions-resolved-by-the-maintainer)).
 
 ---
 
@@ -141,7 +143,7 @@ maintainer chose backup copies of the one encrypted key; rotation as above cover
 | Companion installer (computer) | `tools/merakiplus.py` (pure-Python RFC 8032 Ed25519, standard library only — the standalone `install.sh` fetches just this one file, from the latest release tag) | every `install`: the signed manifest of `v<VERSION>` from the `--bin-dir` directory if it holds one, else from the GitHub release; every file to be installed must be listed with the same size + SHA-256 | abort **before anything on the display changes** (signed by default) |
 | Release workflow (CI) | — | never changes an existing release (draft or published) | the run reports it and stops |
 | Maintainer | `tools/sign_release.py` | after signing, before and after the upload | not uploaded / investigate |
-| Display (phase 3) | `src/merakiplus_upd.c` + `src/merakiplus_crypto.zig` (Zig standard library Ed25519 + SHA-256), static ARMv7, ~96 KB | every on-device download and every install that stages it | nothing is staged |
+| Display | `src/merakiplus_upd.c` + `src/merakiplus_crypto.zig` (Zig standard library Ed25519 + SHA-256), static ARMv7, ~96 KB | every on-device download and every install that stages it | nothing is staged |
 
 The installer also records `max_seq` on the display and refuses older signed releases (§2).
 
@@ -161,9 +163,8 @@ and a git clone should be checked out at a release tag (README). The key id is l
 cross-check it with a copy you obtained earlier (an older clone keeps its own pins and key and is not affected by a
 later change to the repository).
 
-The device verifier is **built and tested but not shipped yet** (no release contains it; nothing on the display runs
-it). It ships with phase 3 or with the first release that stages it into `rel/<x>/` — that is a shipped-binary change
-and needs a release decision plus one hardware check. Its interface:
+The device verifier ships in every release directory (`rel/<x>/merakiplus_upd`) and is what the display runs before it
+stages a download. Its interface:
 
 ```
 merakiplus_upd verify manifest.json manifest.sig [--max-seq N] [--version V] [--assets DIR] [--release-dir DIR]
@@ -207,7 +208,8 @@ A dedicated clone that you update only after reading the diff (or a separate mac
    3. resolves the commit: the tag's commit if the tag exists, else the draft's target, which must be a full SHA on
       `origin/main` whose `VERSION` equals the tag;
    4. **review**: the commit list and diffstat since the last signed release, with every changed **trust anchor**
-      (`.github/`, `install.sh`, `revert.sh`, `build.sh`, `tools/merakiplus.py`, `tools/sign_release.py`, `keys/`,
+      (`.github/`, `install.sh`, `revert.sh`, `install.cmd`, `revert.cmd`, `build.sh`, `tools/merakiplus.py`,
+      `tools/make_pyz.py`, `tools/sign_release.py`, `keys/`,
       `src/merakiplus_upd_keys.h`, `tests/hygiene.py`, `tests/check_bins.py`, `bin/`) flagged — read those diffs
       line by line; then the three key copies at that commit against your key pin (any difference: refused unless
       `--accept-key-change`); then **you type the first 12 characters of the commit** to confirm what you reviewed;
@@ -215,7 +217,8 @@ A dedicated clone that you update only after reading the diff (or a separate mac
    6. compares byte for byte: every reproducible binary (the list in `tests/check_bins.py`, which includes the
       deterministically trimmed `grab_shim.so` from this change on) = fresh build = committed `bin/` = downloaded asset;
       the macOS SIM (Mach-O, not reproducible) = committed `bin/`; the WAVs = `audio/` (and `tools/gen_audio.py --check`
-      ran in the build); `MD5SUMS` / `SHA256SUMS` = recomputed from the downloads. Any unknown asset stops it;
+      ran in the build); `merakiplus-installer.pyz` = `tools/make_pyz.py` run at the commit (a byte-reproducible zip of
+      `tools/merakiplus.py`); `MD5SUMS` / `SHA256SUMS` = recomputed from the downloads. Any unknown asset stops it;
    7. writes `manifest.json`; CI's `manifest.unsigned.json` must be identical in assets / release / platform / commit;
    8. signs with OpenSSL (**it asks for the passphrase on the terminal**; type it, nothing is stored);
    9. verifies the signature with the keys pinned in `tools/merakiplus.py` (not with the key file) and with the device
@@ -243,7 +246,7 @@ signed with `--accept-key-change` once.
 
 ## 6. Threat model
 
-| Attack | Result once the display verifies (phase 3) | Today (companion installer verifies) |
+| Attack | Result with on-device verification (`merakiplus_upd`) | Companion install (`install.sh`) |
 |---|---|---|
 | Compromised CI / leaked `GITHUB_TOKEN` / malicious workflow change | can publish binaries and a manifest, but cannot sign → refused | CI only has a write token in the job that creates the draft (no repository code runs there); a draft is not public and an unsigned release is refused by the installer (signed by default) |
 | Malicious PR merged into `main` (incl. new pins, binaries, or a key added to the three key copies) | not signed unless the maintainer signs it | not installed: users install release tags, and an unsigned or mismatching release is refused. At signing time the tool shows every commit and trust-anchor change since the last signed release and refuses a key change that is not in the maintainer's out-of-repository key pin |
@@ -262,24 +265,13 @@ tagged source. It does not prove the code is good.
 
 ## 7. Tests
 
-- `tests/test_upd.py` — RFC 8032 vectors (incl. a non-canonical S), sign/verify round trip with a throwaway test key,
-  tampered manifest / signature / asset, wrong key, forged key id, missing / empty / malformed signature, downgrade,
-  duplicate keys, floats, escapes, whitespace, key order, size limit, path traversal, section/asset mismatch, the
-  Python and C verifiers agreeing on every case, `--release-dir`, `keygen` (encrypted, mode 600, refuses overwrite /
-  a path in the repository, wrong passphrase), the release workflow's manifest command (dry run on a CI-like `dist/`),
-  the published v6.23 manifest with the production verifiers, and that production builds trust only the pinned key.
-  `--arm` runs the same cases with the static ARM build in an arm32v7 container.
-- `tests/test_upd.py`, *signing hardening* — trust-anchor classification, key pin (missing → warning; added /
-  replaced / one-copy key change → refused; `--accept-key-change`; malformed pin; never inside the repository), review
-  since the last signed tag (commits, diffstat, trust-anchor warning) on a throwaway git repository, draft commit
-  resolution (target on `origin/main`, VERSION match, branch names / unmerged commits / tag mismatch refused),
-  commit confirmation, no signing in CI, and the shape of `release.yml` (main only, read-only token, write only in the
-  draft job, no asset replacement or deletion, cold zig cache).
-- `tests/test_installer.py`, scenario *2: signed release manifest* — signed by default (no manifest → refused),
-  tampered / wrong key / missing signature / a file not in the manifest refused (also with `--allow-unsigned`),
-  `max_seq` recorded, re-install, downgrade refused and `--allow-downgrade`, unsigned install on a display with
-  `max_seq` refused unless `--allow-unsigned --allow-downgrade`, `--require-signed` still accepted, revert. Scenario
-  *2b*: development builds with `--allow-unsigned`, `--ref` validation, default ref. *install.sh bootstrap*: the
-  standalone installer resolves the latest published release tag and fetches from it, `MERAKIPLUS_REF` validation
-  (fake `curl`, no network).
+- `tests/test_upd.py` — RFC 8032 vectors, sign/verify round trips with a throwaway key, tampered or forged manifests,
+  signatures and assets, wrong key, downgrade, non-canonical JSON (duplicate keys, floats, escapes, whitespace, key
+  order), size limit, path traversal, and that the Python and C verifiers agree on every case (`--arm` runs them in an
+  arm32v7 container). Also the signing tool's safeguards (key pin, review since the last signed tag, draft commit
+  resolution, commit confirmation, no signing in CI) and the shape of `release.yml`.
+- `tests/test_installer.py`, scenario *2: signed release manifest* — signed by default, tampered or unlisted files
+  refused (also with `--allow-unsigned`), `max_seq` recorded, downgrade refused unless `--allow-downgrade`, development
+  builds only with `--allow-unsigned`, `--ref` accepts only release tags and full SHAs, and the standalone
+  `install.sh` bootstrap resolves the latest release tag (fake `curl`, no network).
 - `./build.sh` runs `merakiplus_upd_host --selftest`; `tests/hygiene.py` checks the pinned keys.
