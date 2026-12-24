@@ -11,6 +11,8 @@ import hashlib
 import io
 import contextlib
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -246,6 +248,44 @@ def empty_b(srv, root):
     check("slot B empty again", not (root / "new_customer/demo_v9").exists())
     check("/new_customer/merakiplus purged", not (root / "new_customer/merakiplus").exists())
     check("stock UI running", [e for _, e in ui(root)] == ["/customer/demo_v9"])
+
+
+HOST_PREVIEW = ROOT / "build" / "merakiplus_preview"
+
+
+def ui_remove(srv, root):
+    """issue #52: SYSTEM > STOCK UI > REMOVE MERAKI+ on the display leaves the same files as `revert --purge` from a computer"""
+    before = files_of(root)
+    rc, out = run(srv, root, "install", "--gesture", "--persist")
+    check("install exits 0", rc == 0)
+    twin = root.parent / "twin"
+    shutil.copytree(root, twin, symlinks=True)
+    # what a display has and the mock root lacks: the mount, the stock UI's x bit
+    (twin / "proc/mounts").write_text("ubi0:new_customer /new_customer ubifs rw 0 0\n")
+    (twin / "customer/demo_v9").chmod(0o755)
+    for d in (twin / "proc").iterdir():           # the mock root's stock UI is not a waiting one (run.sh mode)
+        ep = d / "exe_path"
+        if ep.exists():
+            shutil.rmtree(d)
+    installed = files_of(twin)
+    check("the installed tree has the guard line, the launcher and our directory",
+          installed != before and any(k.startswith("new_customer/merakiplus/") for k in installed))
+    p = subprocess.run([str(HOST_PREVIEW), "--remove-in", str(twin)], capture_output=True, text=True, timeout=60)
+    check("REMOVE MERAKI+ accepts what the installer leaves behind", p.returncode == 0, p.stdout + p.stderr)
+    check("REMOVE MERAKI+ leaves demo.sh executable", (twin / "customer/demo.sh").stat().st_mode & 0o777 == 0o755)
+    rc, out = run(srv, root, "revert", "--purge")
+    check("revert --purge exits 0", rc == 0)
+    a, b = files_of(root), files_of(twin)
+    check("both ways leave the same files with the same content", a == b,
+          sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k)))
+    check("and they are the files from before the install", b == before,
+          sorted(k for k in set(before) | set(b) if before.get(k) != b.get(k)))
+
+
+def files_of(root):
+    """path -> md5 of everything on the two flash partitions (and the empty directories)"""
+    return {str(p.relative_to(root)): md5f(p) if p.is_file() else "dir"
+            for top in ("customer", "new_customer") for p in sorted((root / top).rglob("*"))}
 
 
 def make_legacy(root):
@@ -1101,6 +1141,11 @@ if __name__ == "__main__":
     scenario("machine running a vendor update from slot B", "vendor_b", vendor_b)
     scenario("#43: where a stock update goes (status / install)", "stock_a", stock_updates)
     scenario("slot B empty", "empty_b", empty_b)
+    if HOST_PREVIEW.is_file():
+        for kind in ("stock_a", "vendor_b", "empty_b"):
+            scenario(f"#52: REMOVE MERAKI+ on the display = revert --purge ({kind})", kind, ui_remove)
+    else:
+        print("== #52: REMOVE MERAKI+ == SKIPPED: build/merakiplus_preview missing (zig cc -DMERAKIPLUS_PREVIEW -O2 -o build/merakiplus_preview src/merakiplus.c -lm)")
     scenario("not a MerakiTech display", "stock_a", not_a_display)
     scenario("upgrade of a pre-rename install (legacy migration)", "stock_a", legacy_upgrade)
     scenario("revert of a pre-rename install (legacy migration)", "stock_a", legacy_revert)

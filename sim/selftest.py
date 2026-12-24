@@ -668,6 +668,37 @@ def t12_manual_stop():
     sim.advance(sim.t + 0.4)
     check("brew(pre): manual stop → idle, no extraction",
           sim.regs[33] == 0x0101 and sim.act is None)
+    # --- BREW: word113 lo shortened during a 30 s pre-infusion (MANUAL, END PRE-INFUSION) ---
+    sim = fresh_sim()
+    sim.handle_write(112, [0x0104, 0x1E05, 70])
+    sim.handle_write(5, BREW_START)
+    sim.advance(12.0)
+    check("brew(pre 30 s): word113 lo = hi (0x1E10), still pre-infusion at 12 s",
+          sim.regs[113] == 0x1E1E and sim.regs[33] == 0x1107)
+    sim.handle_write(113, [0x1E0A])
+    sim.advance(sim.t + 0.2)
+    check("brew(pre 30 s): word113 lo = 10 at 12 s → extraction at once, the brew goes on",
+          sim.regs[33] == 0x1307 and sim.act is not None)
+    sim = fresh_sim()
+    sim.handle_write(112, [0x0104, 0x1E05, 70])
+    sim.handle_write(5, BREW_START)
+    sim.advance(29.5)
+    pre = sim.regs[33]
+    sim.advance(31.5)
+    check("brew(pre 30 s): nobody ends it → the controller goes on by itself after 30 s",
+          pre == 0x1107 and sim.regs[33] == 0x1307)
+    # the brew time limit (0x1FD4) = word13 + word113 lo: it shrinks with the pre-infusion
+    sim = fresh_sim()
+    sim.handle_write(112, [0x0104, 0x1E05, 70])
+    b = list(BREW_START)
+    b[13 - 5] = 5
+    sim.handle_write(5, b)
+    sim.advance(8.0)
+    sim.handle_write(113, [0x1E07])
+    sim.advance(11.5)
+    on = sim.act is not None
+    sim.advance(12.5)
+    check("brew: time limit = word13 (5) + word113 lo (7) = 12 s", on and sim.act is None)
     # --- GRIND: stop on word6=0 (grind-ctl 0x19C6; word3 is the tare trigger) ---
     sim = fresh_sim()
     sim.handle_write(3, [1, 185, 60, 1])

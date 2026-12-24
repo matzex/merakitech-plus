@@ -1,0 +1,52 @@
+{
+  "name": "manual_preinfusion_limit",
+  "description": "PRE-INFUSION = MANUAL and nobody taps END: the controller itself goes on to extraction after 30 s; the UI sends no word 113 during the brew",
+  "duration_s": 42,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "save",
+      "param": "preinfusion_switch",
+      "value": 2
+    },
+    {
+      "t": 4,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 36,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "after_limit"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "phase_hold",
+      "t0": 5.5,
+      "t1": 33,
+      "value": "PRE",
+      "min_ratio": 0.95
+    },
+    {
+      "kind": "phase",
+      "t": 36.5,
+      "window": 1.0,
+      "value": "EXT"
+    },
+    {
+      "kind": "sim_log",
+      "assert": "no_writes_between",
+      "except_subs": [
+        0,
+        1
+      ],
+      "t0": 5,
+      "t1": 36
+    }
+  ]
+}

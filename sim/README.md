@@ -125,6 +125,9 @@ The table lists the main scenarios; `python3 sim/run_e2e.py --list` shows all of
 | `concurrent_steam_blocked` | 30 s | UI steam refused during grind, hot water and an E2 during a brew — no word24 write |
 | `steam_manual_stop` | 12 s | display steam + wand switch → manual stop sub24 word24=0 before the setpoint |
 | `stop_water` | 14 s | WATER (auto) → manual stop sub16 word16=0 in the middle of dispensing → ACK, bits 1+3+9 cleared ≤ 0.5 s, weight held + post/drip −11 like the auto-stop, stop.ok=1 |
+| `manual_preinfusion` | 46 s | PRE-INFUSION = MANUAL: pre-infusion past PRE-INF. TIME, END PRE-INFUSION (sub113 len1) → extraction, stop by weight |
+| `manual_preinfusion_steam` | 40 s | steam started during a MANUAL pre-infusion; a tap on END PRE-INFUSION ends it, the steam runs on |
+| `manual_preinfusion_limit` | 42 s | nobody taps END: the controller goes on to extraction after 30 s; no word 113 write during the brew |
 | `stop_brew` | 20 s | BREW → manual stop sub22 word22=0 in the middle of the extraction → ACK, valve pulse 0x0105, after-drip +12 like the auto-stop, stop.ok=1 |
 | `stop_grind` | 14 s | GRIND → manual stop sub6 word6=0 in the middle of the ramp → ACK, bit6 cleared, the weight HOLDS (no ramp towards the target), cur2 decay, stop.ok=1 |
 | `stop_control_auto` | 15 s | WATER without a stop word → no stop writes, word16=1 during dispensing, MCU auto-stop at word39≥word17 (unchanged) |
@@ -150,6 +153,7 @@ The table lists the main scenarios; `python3 sim/run_e2e.py --list` shows all of
 | `language` | 10 s | language is config-only (EN index 0..10; **Danish is not among the stock UI's 11 languages** — merakiplus's own UI language is a separate setting, a documented deviation) |
 | `boot_flag_toggle` | 10 s | `/customer/new` touch/rm in the sandbox, no MCU writes |
 | `runtime_switch` | 10 s | "SWITCH TO ORIGINAL NOW" (dry run): bye view → back, flag unchanged |
+| `remove_merakiplus` | 17 s | *SYSTEM › STOCK UI › REMOVE MERAKI+* by taps (dry run): CANCEL changes nothing, a double tap does not get past the second question; then `demo.sh`, slot B and the flag are as before the install and `/new_customer/merakiplus` is gone |
 | `gesture_switcher` | 12 s | **the REAL `switcher_host`** in file mode: trigger gesture → trigger; incomplete gesture → none; the UI ignores the gesture |
 | `backflush_clean` | 53 s | cleaning cycle (issue #25): *SYSTEM › CLEANING* → START arms (cmd6 sub 20 = 1) and the pump stays off; the `lever` event starts the controller's program (bit 12 for 21 s, four 3 s pump pulses, 8 s rest, the controller clears word 20); the UI sends nothing meanwhile, the phase stays READY, no start word. Then: AGAIN with the lever on is refused, lever back → AGAIN arms, CANCEL and the chevron disarm (68 checks) |
 | `backflush_stop` | 47 s | cleaning cycle, the early ends: STOP mid-pulse (word 20 = 0, one frame, the pump off at once), the lever back mid-cycle (the controller aborts; the UI sends nothing), armed and the lever never moved (disarm after 15 s) (45 checks) |

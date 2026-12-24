@@ -1,0 +1,105 @@
+{
+  "name": "manual_preinfusion",
+  "description": "PRE-INFUSION = MANUAL: SAVE sends 30 s, the brew stays in pre-infusion past the 6 s of PRE-INF. TIME; END PRE-INFUSION at ~12 s (cmd6 sub113 len1, lo = the seconds run) -> extraction, the brew stops by weight as usual",
+  "duration_s": 46,
+  "ui_only": true,
+  "events": [
+    {
+      "t": 2,
+      "target": "ui",
+      "cmd": "save",
+      "param": "preinfusion_switch",
+      "value": 2
+    },
+    {
+      "t": 4,
+      "target": "ui",
+      "cmd": "action",
+      "name": "brew"
+    },
+    {
+      "t": 12,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "manual_preinfusion"
+    },
+    {
+      "t": 16,
+      "target": "ui",
+      "cmd": "action",
+      "name": "preinf_end"
+    },
+    {
+      "t": 20,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "extraction"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "sim_log",
+      "assert": "write_words",
+      "sub": 112,
+      "words": [
+        260,
+        7685
+      ],
+      "t0": 1.9,
+      "t1": 3.5
+    },
+    {
+      "kind": "phase_hold",
+      "t0": 5.5,
+      "t1": 15.8,
+      "value": "PRE",
+      "min_ratio": 0.9
+    },
+    {
+      "kind": "phase_hold",
+      "t0": 17,
+      "t1": 28,
+      "value": "EXT",
+      "min_ratio": 0.95
+    },
+    {
+      "kind": "phase_seq",
+      "values": [
+        "READY",
+        "PRE",
+        "EXT",
+        "READY"
+      ]
+    },
+    {
+      "kind": "word",
+      "word": 113,
+      "mask": "0xFF00",
+      "value": "0x1E00",
+      "t": 18,
+      "window": 1.5
+    },
+    {
+      "kind": "word_min_seen",
+      "word": 39,
+      "min": 300,
+      "signed": true,
+      "t0": 17,
+      "t1": 45
+    },
+    {
+      "kind": "sim_log",
+      "assert": "activity_stop",
+      "activity": "brew",
+      "reason_contains": "weight",
+      "t0": 25,
+      "t1": 45
+    },
+    {
+      "kind": "phase",
+      "t": 44,
+      "window": 1.5,
+      "value": "READY"
+    }
+  ]
+}

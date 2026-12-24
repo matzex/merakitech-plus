@@ -844,6 +844,13 @@ class ScenarioRun:
                     best = fl
             ok = best is not None and best == ex["exists"]
             self.add(f"boot-flag exists={ex['exists']}@{ex['t']}", ok)
+        elif kind == "file":
+            # a sandbox file at the END of the run: "exists" (default true) and, optionally, its exact "text"
+            f = self.sandbox / ex["path"]
+            ok = f.exists() == ex.get("exists", True)
+            if ok and "text" in ex:
+                ok = f.read_text(errors="replace") == ex["text"]
+            self.add(f"file {ex['path']} exists={ex.get('exists', True)}{' text' if 'text' in ex else ''}", ok)
         elif kind == "save":
             sts = self.states_in(ex["t"] - win, ex["t"] + win)
             ok = any((s.get("save") or {}).get("state") == ex["state"] and

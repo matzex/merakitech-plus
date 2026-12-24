@@ -67,7 +67,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "6.29"
+VERSION = "6.30"
 REPO = "thomasgrastein/merakitech-plus"
 RAW_BASE = "https://raw.githubusercontent.com/" + REPO + "/{ref}/bin/{name}"
 RAW_AUDIO = "https://raw.githubusercontent.com/" + REPO + "/{ref}/audio/{name}"
@@ -88,12 +88,12 @@ def run_cmd(cmd):
 
 # md5 of the shipped device binaries in bin/ (kept in sync with bin/MD5SUMS by CI).
 BIN_MD5 = {
-    "merakiplus": "d496ed5f1d679ff2be824b055ed2b0d9",
+    "merakiplus": "269299114c0953aaa5fabaa79780b473",
     "switcher": "e02a463c16278545c04b8e4022b8369f",
     "grab_shim.so": "c42076c807c54d477a5868977404186d",
     "merakiplus_snd": "a7659c176b8ef78385b0b612a69e81ca",
     "merakiplus_boot": "b7d5eba2acc42a5b974419d8fe349f49",
-    "merakiplus_upd": "8fa18c3f6d7fa39bc2f08968d53d7350",          # OTA phase 3: the on-device updater (in every release directory)
+    "merakiplus_upd": "83f2c5e6a4f285cb0a1b973a976c5f54",          # OTA phase 3: the on-device updater (in every release directory)
     "merakiplus_nfc": "9e277bde61eebd5656b697a0e273f229",          # CoffeeSense NFC: the tag reader (in every release directory)
 }
 # Meraki+'s own sounds (tools/gen_audio.py; docs/audio.md) — installed next to the sound helper
@@ -105,12 +105,12 @@ AUDIO_MD5 = {
 # SHA-256 of the same files (docs/ota-plan.md phase 1a). Checked on the computer before upload, and on the display
 # when its busybox has sha256sum. md5 stays as well (the display always has md5sum; older docs/scripts quote it).
 BIN_SHA256 = {
-    "merakiplus": "ecf1f4c68a742a73192270f22ace1652c8743d4c7a06f7ac561806d246ab24bb",
+    "merakiplus": "a1349d8f8ad6816f8766e8efb4c2a38d13563f9301c4e8ec89cb6282bc71d485",
     "switcher": "6af721e297e8d13dedc9ad9c14bf39d925eb7d4cc7ae9fab49f99b428873d5bf",
     "grab_shim.so": "c02f61b53ec4613f04950966bcfab7e7aa2ad53dfe1035eae22a542861d268d7",
     "merakiplus_snd": "84c06c507a04d0c06ae9250a60405f10bcf05b105e481144869180fd30d479cb",
     "merakiplus_boot": "c8b8e8c95d56743e9042d7bfecbaf602d705a60b9bd98279f2d1e79eacaf80be",
-    "merakiplus_upd": "06ba06e1eaa11ec6386e2ac201622bf72d38296fc380fba6ed196aadde72e65e",
+    "merakiplus_upd": "4a66144c73a37aebd3d07cb3e8c7f0aaacd33ac63d3bc6597b220d17c9449fff",
     "merakiplus_nfc": "313a09373d82f7630428604456ae35c6ea7ac9d1fcd103cd9152b96ee6536248",
 }
 AUDIO_SHA256 = {

@@ -681,7 +681,14 @@ unchanged. Background: [docs/presets-spec.md](../docs/presets-spec.md) §4–§7
 * **State JSON `wifi`, the `net` ctrl and the model's scan neighbourhood:** documented in `docs/dev/UI_v6.md` (ctrl
   table, `net`). The state never holds the saved name or any password; `wizard.ssid` is the name picked from the list
   until CONNECT, then empty.
-* **Scenarios:** `wifi_setup` and `wifi_first_setup`.
+* **Scenarios:** `wifi_setup`, `wifi_first_setup` and `wifi_wrong_password`.
+
+## ADDENDUM issue #65 — tare on HOME (state.scale, layout `scale`)
+
+* **State JSON `scale`:** `{shown, net, zero}` — `shown` while HOME's hero is the weight on the brew scale, `net` the weight it
+  shows (0.1 g, signed, from the display's zero), `zero` that zero (word 39 at the last tare, 0 = the controller's own). Word 39 stays raw.
+* **`layout`:** HOME `scale` (the weight), only while it is shown at rest. A tap tares.
+* **Scenario:** `scale_tare` (`ui_only`, 62 s).
 
 ## Dial-in (docs/dial-in.md)
 
@@ -713,3 +720,22 @@ unchanged. Background: [docs/presets-spec.md](../docs/presets-spec.md) §4–§7
   back) and `dial_in_preset` (158 s: two misses, then the trim on top of a tapped tag's recipe, GOOD, TO PRESET writes
   `pw` 190 into the library without a frame). Each checks that word 37 is
   never written and that `config.json` is unchanged.
+
+## Manual pre-infusion (docs/ui-guide.md §33)
+
+* **merakiplus SIM build:** `save preinfusion_switch` takes 0..2 (2 = MANUAL); ctrl `action` `preinf_end` = a tap on END PRE-INFUSION (`ok:false` when
+  it is not shown). State `stop.preinf_end` (shown), `stop.preinf_ok` / `stop.preinf_fail` (counters); layout name `preinf_end`.
+* **`mcu_sim.py`:** a brew start copies word 113 high → low byte (0 with the switch off); during pre-infusion a changed low byte moves its end; the brew
+  stops at word 13 + word 113 low byte seconds. This models PARITY §4, which is static evidence: the scenarios do not prove the real controller.
+
+## REMOVE MERAKI+ (issue #52, docs/boot.md §5.4)
+
+* **ctrl `page`:** `remove` opens *SYSTEM › STOCK UI › REMOVE MERAKI+*. **State JSON `shown.x`:** `remove`, then
+  `remove_confirm`; `locked` is true when it is refused and `note` has the reason. **`layout`:** the row is `remove`, the
+  buttons `cancel` / `save`.
+* **`MERAKIPLUS_SWITCH_DRY=1`:** the SIM build does the file work in the sandbox (check, stage, commit, delete), starts no
+  process, shows the goodbye screen for 1 s and returns to the UI. The device build only logs. No signal is sent under a
+  sandbox root; the pids there are made up.
+* **Expect kind `file`** (`run_e2e.py`): `{"kind":"file","path":"customer/demo.sh","exists":true,"text":"…"}` — a sandbox
+  file at the end of the run; `exists` defaults to true, `text` (optional) is its exact content.
+* **Scenario** `remove_merakiplus` (17 s).
