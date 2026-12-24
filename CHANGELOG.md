@@ -5,25 +5,49 @@ All notable changes to Meraki+. All dates are 2026.
 ## [Unreleased]
 
 ### On the machine
-- Pick a Wi-Fi network on the screen
-- Screensaver: the machine naps (#53)
-- Dial-in: every shot gets advice
-- Result says FAST, SLOW, ON TARGET
-- Grinder hint: 2 FINER, SET TO 13
-- Fine tunes the dose by itself
-- Tell it SOUR, GOOD or BITTER
-- GOOD keeps that shot as target
-- Kept per preset; TO PRESET saves
 - Bag history and shot comparison
 - Browse bags from PRESETS
-- BREW: DIAL-IN MODE, TARGET TIME
-- German display language
-- More reliable auto off
-- CHECK NOW: backup DNS servers
 
 ### Added
 - **Bags and shot history.** Track opening dates and compare shots across bags of the same coffee.
-  Keep up to 25 shots per bag, 75 per coffee and 750 in total. See [Dial-in](docs/dial-in.md#5-per-bean-tied-to-the-preset).
+  Keep up to 25 shots per bag, 75 per coffee and 750 in total. Recipe adjustments follow the coffee.
+  A second start on an empty bag keeps its number and archive. A compact copy remains readable by v6.30.
+  See [Dial-in](docs/dial-in.md#5-per-bean-tied-to-the-preset).
+
+## [6.30] — 2026-12-23
+**Dial-in: every shot is judged against a target time and the result says the one thing to change. Wi-Fi can be set up on
+the screen, pre-infusion can be ended by hand, a tap on the weight tares, the display speaks German, a screensaver, and
+Meraki+ can be removed without a computer. Auto off is more reliable, and EXTRACTION no longer flashes during
+pre-infusion.**
+**Hardware status:** a development build of this source (version string V6.29) ran healthy on the maintainer's machine on
+2026-12-23 (installer health check: no restart in 60 s, controller link live), and auto off switched it off. Checked by an
+owner on a Gen 2 (controller V5.1.4): dial-in in ASK FIRST and AUTO, manual pre-infusion, the EXTRACTION fix, REMOVE
+MERAKI+ and SYSTEM › WI-FI. Not yet verified on a machine: the tare, JOINED only after the password was accepted, Wi-Fi with
+no network saved, dial-in's dose and temperature trims, and a power cut during REMOVE MERAKI+ (simulated only).
+### On the machine
+- Dial-in: every shot gets advice
+- Wi-Fi setup on the screen
+- PRE-INFUSION: MANUAL, tap END
+- Tap the weight to tare
+- German display language
+- Screensaver: the machine naps
+- Remove Meraki+ from the screen
+- Grinder hint: 2 FINER, SET TO 13
+- Tell it the taste; GOOD sets target
+- Fix: auto off turns off reliably
+- Fix: EXTRACTION no longer flashes
+- CHECK NOW: backup DNS servers
+
+### Added
+- **Manual pre-infusion** ([ui-guide](docs/ui-guide.md) §33): PRE-INFUSION is now OFF · TIMED · MANUAL.
+  In MANUAL a brew stays in pre-infusion until you tap **END PRE-INFUSION**, 30 s at most (the controller's own limit, so it
+  also holds if the display hangs). Needs controller firmware 5.0 or newer. Dial-in does not judge these shots.
+  Verified on a Gen 2 machine (controller V5.1.4): END PRE-INFUSION, the 30 s limit, and a shot with steam running.
+- **Tare** ([#65](https://github.com/thomasgrastein/merakitech-plus/issues/65), [ui-guide](docs/ui-guide.md) §27): with something on
+  the brew scale at rest, a tap on the weight makes it the zero. A tared jar reads negative when lifted and shows only the beans when it is
+  back. Any weight, also a negative one, now stays on screen; only about 0 g for 5 s (was: under 1 g for 1.5 s) brings the clock back. A cup
+  lifted after a brew or hot water therefore reads negative until you tare (before, the face re-zeroed itself after 1.5 s). A brew or water
+  start drops the tare. Display only: nothing is sent to the controller. Simulator: state `scale`, layout `scale`, scenario `scale_tare`.
 - **German** display language (*SYSTEM → DISPLAY · SOUND → UI LANGUAGE*: Deutsch): umlauts, a QWERTZ keyboard with Ä Ö Ü, the simulator
   (`--lang de`). Tag text shows the same in every language.
 - **Dial-in** ([docs/dial-in.md](docs/dial-in.md), [ui-guide](docs/ui-guide.md) §32). After a brew by weight the
@@ -48,6 +72,7 @@ All notable changes to Meraki+. All dates are 2026.
     it stands into the library entry.
   - Frames: only the single-word writes a SAVE of GRIND DOSE, BREW WEIGHT or BREW TEMP sends, through the same frame
     policy. The grinder dial (word 37) is never written.
+  - Checked on one Gen 2, in ASK FIRST and AUTO; the docs say what is still open and what AUTO is for ([docs/dial-in.md](docs/dial-in.md) §8–9).
 - Simulator: opt-in `grind_model` event (the shot time follows the dial and the dose), ctrl `dial`, state `dial`
   ([sim/CONTRACT.md](sim/CONTRACT.md)).
 - **Screensaver (issue #53).** After 10 min without a touch, a button press or any activity, the screen dims (backlight 2,
@@ -60,6 +85,11 @@ All notable changes to Meraki+. All dates are 2026.
   the countdown, auto off's 30 s warning does not wake it: the machine powers off from the saver and the screen stays
   dim through *TURNING OFF…*. It only shows over a page at rest (never over an editor, a sheet or a SAVE), sends
   nothing to the controller and writes no config. SIM: ctrl `idle`, state `saver`, scenario `screensaver`; selftest section *issue #53*.
+- **REMOVE MERAKI+ on the display (issue #52).** *SYSTEM › STOCK UI › REMOVE MERAKI+*, asked twice, does what `./revert.sh
+  --purge` does, without a computer: `demo.sh` and slot B's program as before the install, the boot flag back, the gesture
+  switcher stopped, `/new_customer/merakiplus` deleted, the stock UI started without a restart. Settings saved to the machine
+  and Wi-Fi stay. Everything is checked and copied before the first change; when a backup is missing or damaged it refuses
+  and says why. Tested on a Gen 2; a power cut during the removal was only simulated ([docs/ui-guide.md](docs/ui-guide.md) §34, [docs/boot.md](docs/boot.md) §5.4).
 
 ### Fixed
 - **Auto off and the power button.** A failed keep-awake write could discard the power-off command.
@@ -80,7 +110,16 @@ All notable changes to Meraki+. All dates are 2026.
   ([docs/ota-plan.md](docs/ota-plan.md)).
 - Preserve the newest accepted signed update sequence when installing an unsigned development build.
 
+### Documentation
+- [Integration design](docs/integrations.md#510-records-across-files-mqtt-and-https) proposes a shared JSON
+  format for shot and recipe records, recording quality, tasting and local history. Includes a
+  [shot schema and reference records](docs/schema/README.md).
+
 ### Wi-Fi ([#52](https://github.com/thomasgrastein/merakitech-plus/issues/52))
+#### Fixed
+- A wrong password no longer shows *JOINED · WAITING FOR AN ADDRESS* before *THE NETWORK REFUSED THE PASSWORD* (seen on a
+  Gen 2). The link is already up while the password is being checked; the page now says JOINED once `wpa_supplicant`
+  reports `COMPLETED`, and never CONNECTED during a handshake. The simulator's `net bad_password` raises the carrier too.
 #### Added
 - **SYSTEM › WI-FI** shows the saved network, whether the machine is connected (and its address), and why not: the
   password was refused, the network was not found, or there is no Wi-Fi module (`wlan0`). **CHANGE** lists the networks

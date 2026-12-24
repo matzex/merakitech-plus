@@ -520,6 +520,10 @@ class McuSim:
                         "pre": float(pre), "stop_w": max(1, target - 8),
                         "rate": 18.6, "drip_t": pre + 2.75,
                         "bit9_pulse_done": pre < 2, "flush_overlap": False}
+            # The recipe setup (MCU 0x1E10) copies word113 hi -> lo (0 when the switch is off);
+            # brew-ctl then compares its brew timer with that byte on every pass (_tick, below).
+            r[113] = (r[113] & 0xFF00) | pre
+            self.act["pre_lo"] = pre
             gm = self.grind_model
             if gm:
                 # Dial-in scenarios: a finer dial (a lower word 37) and a bigger dose (word 4) slow the
@@ -978,7 +982,18 @@ class McuSim:
             if w >= a["stop_w"] or el > max(5, r[5]):
                 self._stop_activity("weight target" if w >= a["stop_w"] else "timeout word5")
         elif kind == "brew":
+            # brew-ctl reads word113 lo live (docs/dev/PARITY.md §4; END PRE-INFUSION tried on a V5.1.4
+            # machine): a write during pre-infusion moves its end - at once when that time has passed.
+            lo = r[113] & 0xFF
+            if a.get("pre_lo", lo) != lo and el < a["pre"] + 0.55:
+                a["pre_lo"] = lo
+                a["pre"] = max(float(lo), el - 0.55)
+                a["drip_t"] = a["pre"] + 2.75
             pre = a["pre"]
+            # 0x1FD4: the brew time limit, timer >= word13 + word113 lo
+            if "pre_lo" in a and r[13] and int(el) >= r[13] + lo:
+                self._stop_activity("time limit word13")
+                return
             if el < pre + 0.55:
                 r[33] = WS_BREW_PRE
                 if not a["bit9_pulse_done"] and 1.14 <= el <= 1.36:

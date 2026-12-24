@@ -51,6 +51,7 @@ Meraki+ also contains no code for updating the controller's firmware.
 | **Planned pre-heat** | Hands the next wake time to the controller when the machine is switched off. | The same, and also while the machine is on. Meraki+ keeps its own schedule. | The machine heats **unattended** at the set time. Only plan a pre-heat for a time when you would be comfortable switching the machine on without being there. |
 | **Manual hot water** | Runs until stopped; no time limit. | The same (*WATER MODE = MANUAL*, and always on a controller that cannot weigh). | Water runs until you tap **STOP WATER**. Stay at the machine. |
 | **Steam during a brew** | Possible (start steam from HOME while a shot runs). | A **HOLD·STEAM** button on the brew screen. | The controller runs both and stops each by itself; checked on the reference machine ([concurrent-brew-steam.md](concurrent-brew-steam.md)). |
+| **Manual pre-infusion** | Timed only. | *PRE-INFUSION = MANUAL*: runs until you tap **END PRE-INFUSION**, 30 s at most. | The limit is in the controller, so it also holds if the display hangs. Stay at the machine; STOP BREW ends the shot. Ending it early and the 30 s limit are verified on a Gen 2 machine (controller V5.1.4). |
 | **Back-flush cleaning** | A tutorial, then "pull the lever"; the running page has no stop button, and nothing is checked before arming. | *SYSTEM → CLEANING*: the same arm word and the same wait for the lever, plus a **STOP** button while it runs. START is refused while an error is shown, while anything else runs or is about to start, and while the lever is already on. While armed or running, every other start, SAVE, the power button and auto off are held. | The pump runs against the blind basket in four 3-second pulses. Stay at the machine; moving the lever back, or STOP, ends it at once. **This cycle has not yet been run from Meraki+ on a machine** — see §4. |
 
 Meraki+ shows no pressure figure. The machine has no pressure reading that Meraki+ can use: word 51,
@@ -81,6 +82,6 @@ pressure in the machine is safe.
 2. If the display does not respond, **pull the mains plug**. After 10 seconds plug it back in; without
    `--persist` the machine starts the original UI.
 3. Go back to the original UI (*gear → STOCK UI → SWITCH TO ORIGINAL NOW*) or remove Meraki+
-   (`./revert.sh`), and please open an issue describing what happened.
+   (`./revert.sh`, or *STOCK UI → REMOVE MERAKI+* on the display), and please open an issue describing what happened.
 
 Never leave the machine unattended while an activity is running.
