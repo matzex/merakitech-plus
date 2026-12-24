@@ -120,7 +120,7 @@ Details:
 * Single instance: `flock` on `/tmp/switcher.lock` (an extra instance exits immediately).
 * Log: `/tmp/switcher.log` (UTC timestamps, rotation at 64 KB). B's stdout/stderr on a runtime switch
   → `/tmp/merakiplus_boot.log`.
-* Signals: SIGTERM/SIGINT → clean exit (used by revert/emergency).
+* Signals: SIGTERM/SIGINT → clean exit (used by revert/emergency and by REMOVE MERAKI+, §5.4).
 * Gesture timing follows the **event timestamps** (kernel `input_event.time`), not the wall clock —
   robust against scheduling delays and makes file-mode testing possible.
 * Test hooks (env): `SWITCHER_INPUT_FILE` (raw evdev stream from a file/FIFO), `SWITCHER_RAW_MAX`
@@ -221,6 +221,28 @@ makes the line harmless.
 
 ### 5.3 Emergency (automatic on any error in a device step)
 If an installer step fails, it stops and asks you to run `./revert.sh`. Use §5.2 for the manual equivalent.
+
+### 5.4 On the display: *SYSTEM › STOCK UI › REMOVE MERAKI+* (issue #52)
+The same result as `./revert.sh --purge`, done by the UI itself (`rm_check` … `rm_finish` in `src/merakiplus.c`). Slot A's
+program is never written. The order is chosen so that a power cut at any point leaves a machine that starts:
+
+1. **Check** (read-only). `demo.sh` with our line needs a sane `demo.sh.bak`; Meraki+ in slot B needs `demo_v9.vendor` (an
+   ELF file that is not Meraki+) or the installer's note that slot B was empty. Anything missing: refused, nothing changed.
+2. **Stage.** `demo.sh` without our line, and the copy of slot B's program, are written next to their targets, made executable
+   (`/etc/profile` runs `demo.sh` directly), synced, read again and compared byte by byte. A failure removes them: still nothing changed.
+3. **Commit.** The flag is removed, `demo.sh` is renamed into place, slot B's program is renamed into place (or removed when
+   slot B was empty). From the first step on, a restart starts the stock UI. The flag stays when it was set before Meraki+
+   and slot B has its own program back. `demo.sh` is the file as it is now minus our line, so a change made by a stock
+   update survives; without such a change it is byte for byte the backup. A program in slot B that is not ours is left alone.
+4. **Switch.** The stock UI is started as in §9.2, without the touch shim in `LD_PRELOAD`. If it does not start, Meraki+
+   takes the devices back and stops here; the same button continues.
+5. **Finish**, only once the stock UI runs: SIGTERM to the process whose executable is our `switcher`, then
+   `/new_customer/merakiplus` is deleted (no symlink followed, no other file system entered) with the leftovers in `/tmp`.
+
+A power cut between 3 and 5 leaves the stock UI with an unused `/new_customer/merakiplus`; `./revert.sh --purge` removes it.
+Until the next power-on the watchdog is still the one the boot started (§9.2): if the machine booted from slot B, slot B was
+empty before Meraki+ and the stock UI crashes, it takes a restart to get a screen back. The log is
+`/tmp/merakiplus_remove.log` (RAM).
 
 ---
 
@@ -333,7 +355,8 @@ The order is critical because of the watchdog race (§1.2) and fb/UART ownership
   required.
 
 ### 9.3 General requirements (unchanged guarantees)
-* merakiplus must never write to `/customer/demo.sh`, `/customer/demo_v9`, `test.sh`, pinit or libs.
+* merakiplus must never write to `/customer/demo.sh`, `/customer/demo_v9`, `test.sh`, pinit or libs. The one exception:
+  REMOVE MERAKI+ takes our own line out of `demo.sh` (§5.4).
 * Config writes only via the established v6 pattern ([dev/UI_v6.md §5](dev/UI_v6.md): tmp+rename,
   cfgbak, md5 log) — the boot deliverable only reads the config md5 as a gate.
 * On a B boot merakiplus runs the binary directly, without a stock process to resume. Exit codes are logged to

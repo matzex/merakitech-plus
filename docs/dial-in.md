@@ -1,10 +1,10 @@
 # Dial-in — the shot adjusts itself (specification)
 
-Status: **implemented, not yet checked on hardware (§9).** The rules are covered by the selftest (`st_dial`) and four
-simulator scenarios (`dial_in_*`). The numbers in §3 are rules of thumb to start from, not measurements of this
-machine. The idea of a dial-in that belongs to a CoffeeSense bean was first proposed in
-[pull request #29](https://github.com/thomasgrastein/merakitech-plus/pull/29) (a design proposal by matzex); this builds on it. How it looks is in
-[ui-guide.md](ui-guide.md) §32.
+Status: **implemented; ASK FIRST and AUTO checked on one Gen 2 (§9).** The rules are covered by the
+selftest (`st_dial`) and four simulator scenarios (`dial_in_*`). The numbers in §3 are rules of thumb to start from,
+not measurements of this machine. The idea of a dial-in that belongs to a CoffeeSense bean was first proposed in [pull
+request #29](https://github.com/thomasgrastein/merakitech-plus/pull/29) (a design proposal by matzex); this builds on
+it. How it looks is in [ui-guide.md](ui-guide.md) §32.
 
 **Dial-in looks at every shot, says what to change for the next one, and changes what the machine can change by
 itself.** The taste sets the target; the numbers steer towards it.
@@ -60,7 +60,7 @@ A pure function of the bean's state before the shot, the shot, the shot before i
 | Shot | Verdict | Advice |
 |---|---|---|
 | under 10 s, or under 85 % of the brew weight | NOT COUNTED | none; the shot is not stored |
-| brew by time (BREW MODE = TIME) | — | not judged at all |
+| brew by time (BREW MODE = TIME), or PRE-INFUSION = MANUAL | — | not judged at all |
 | \|e\| ≤ 2.5 s | ON TARGET | none; the result asks *TASTE?* |
 | 2.5 s < \|e\| ≤ 4.0 s, and the shot before missed the same way | FAST / SLOW | dose ± 0.2 g (more coffee = a slower shot); at the dose limit: 1 dial step |
 | same, but the first miss (no shot before, it was on target, or it missed the other way) | PULL ONE MORE | none; *ONE MORE LIKE THIS MOVES THE DOSE* |
@@ -107,9 +107,15 @@ controller value = config.json value → tag / preset layer → + dial-in trim
 ## 5. Per bean, tied to the preset
 
 Each preset has one active bag. Switching coffees leaves the other coffee's bag open. START BAG archives
-the outgoing bag with its shots and GOOD observations, clears learned advice and folds active trims into
-the current recipe. The stored library preset stays unchanged. RESET DIAL-IN clears the active shots and
-advice, keeping the bag ID, dates and archive.
+a used bag and clears learned advice. Dates alone do not count as use. Starting again before the first
+shot reuses the same bag ID and display number, even with a full archive.
+
+The recipe stays with the coffee across a restart or a switch to another preset. For example, a 37 g
+preset with a +2 g correction still gives 39 g. APPLY RECIPE stores the difference from the preset
+after the controller acknowledges the settings. When the difference exceeds a dial-in limit, a field
+is missing from the preset or dial-in is off, store the chosen targets separately for this exact preset.
+This leaves the automatic adjustment limits, library and NFC tag unchanged. RESET DIAL-IN clears the
+active shots, advice and recipe corrections, keeping the bag ID, dates and archive.
 
 * Keep up to 32 preset histories plus space for the unlinked dial (`-`, six shots). If the table fills,
   reuse a deleted preset's slot first, then the least recently used entry.
@@ -152,10 +158,27 @@ weight, temperature and the dial as it stands go into the library entry, the tri
 
 ## 7. The file
 
-`/new_customer/merakiplus/dialin` (override: `MERAKIPLUS_DIALFILE`), text, written atomically (temp file, read back,
-rename, directory sync) after a judged shot or a saved change. Browsing and comparisons do not write the file.
+The base path is `/new_customer/merakiplus/dialin` (override via `MERAKIPLUS_DIALFILE`).
+After a judged shot or a saved change, write two text files. Browsing and comparisons do not write.
+
+* `dialin` stays under 8192 bytes for v6.30. It holds the mode, target, up to 16 profiles (active
+  first, then most recently used) and the newest six active shots per profile in five-field form.
+* `dialin.bags` holds the full history, including profiles outside that selection. Back up both files
+  together. v6.30 cannot display archives or the extra recipe fields.
+
+Both files start with the same snapshot number. Write and verify the full history as
+`dialin.bags.next` first. The atomic rename of the compact file commits the pair. On startup,
+a matching pending history takes precedence over `dialin.bags`. An uncommitted pending file is ignored.
+
+A save in v6.30 removes the snapshot line. On return, import its settings and match the last shots
+by time, yield, dose and grind, preserving recipes and dates on matching shots. Import new shots
+without dates or recipe targets. Identical repeated measurements can be ambiguous. A missing profile
+may have rolled out of the v6.30 list, so its history is retained. The usual shot limits still apply.
+
+Full file example
 
 ```
+snapshot=00000001
 mode=ask                 off | ask | auto
 target=28                TARGET TIME, s (20..40)
 lots=4                   last allocated machine-wide lot ID
@@ -175,12 +198,12 @@ a=281,368,185,13,2,185,880,370,20750
 
 The optional `older_bags` line in a bean section counts discarded archive entries. It is omitted at zero.
 Files without it start at 1 for the oldest retained bag of each coffee. Earlier discarded bags cannot be
-reconstructed from global IDs. Saving with an older build that ignores this field loses that count.
+reconstructed from global IDs. An optional `restored` row holds the preset key in hexadecimal followed
+by dose, temperature and weight in the preset's native units when adjustment alone cannot restore a recipe.
 
 On upgrade, the loader streams the previous file and retains the newest shots within these limits.
 Missing IDs are allocated locally and stored on the next save, which also makes any trimming permanent. Old s rows always belong to
 the active bag, even when they follow a past row. Metadata-only archives remain visible with zero shots.
-Older builds cannot retain archived shots when saving. Back up the file before downgrading.
 
 Day numbers use the same local calendar as the roast date wheels. Five- and eight-field shots remain readable. Only a
 GOOD shot with all three valid settings can be applied. The comparison uses the measured yield. The restore action
@@ -195,12 +218,31 @@ BREW page: **DIAL-IN** (opens the card; the row's second line is the bean's stat
 AUTO, default ASK FIRST) and **TARGET TIME** (20..40 s, default 28 s; a bean that is dialled in keeps its own). Both
 are Meraki+'s own (*SAVED · MERAKI+ ONLY*); no frame.
 
-## 9. Not verified
+**What AUTO is for:** it saves the APPLY tap, nothing more. The advice is the same in both modes:
 
-* **Nothing here has run on a machine.** Hardware checks: (1) a trim reaches the controller and the next grind / brew
-  uses it; (2) the trim survives a restart of the display and of the controller; (3) word 37 at the end of a grind is
-  the position the dose was ground at; (4) SWITCH TO ORIGINAL shows the trimmed values in the stock UI and nothing
-  else.
+| | ASK FIRST | AUTO |
+|---|---|---|
+| Dose, brew weight, brew temperature | suggested; changed when you tap APPLY | changed at once for the next shot; UNDO takes it back |
+| Grinder | a hint; you turn the dial | the same: the display cannot turn it |
+| Taste (SOUR · GOOD · BITTER) | you answer | the same |
+
+AUTO suits someone who accepts the advice anyway. ASK FIRST is the default so that a recipe never changes unnoticed.
+
+## 9. Hardware checks
+
+**Checked on one Gen 2** (controller `V5.1.4`, a development build, 2026-12-23, by an owner), in ASK FIRST unless noted:
+
+* The grinder hint shows after a fast shot, follows the dial and goes away at the hinted number; the number on the screen
+  matches the dial.
+* SOUR on a shot on target offers *WEIGHT +2 G*. After APPLY and switching the machine off and on, the next shot stopped
+  about 2 g heavier.
+* RESET DIAL-IN brings the recipe's own values back.
+* AUTO works as described in §8 (which of the three values it changed was not reported).
+
+**Not verified:**
+
+* **On a machine:** the dose and temperature trims; whether word 37 at the end of a grind is the position the dose was
+  ground at; that SWITCH TO ORIGINAL shows the trimmed values in the stock UI and nothing else.
 * **3 s per dial step, and 0.2 g of coffee moving a shot by about 0.8 s, are starting points.** The first is
   learned per bean; the second is not, and is only used for errors of 2.5–4 s, where being wrong costs one more shot.
 * **The windows (± 2.5 s on target, 4 s for the grinder) are a judgement**, set wider than a first draft (± 1.5 s /

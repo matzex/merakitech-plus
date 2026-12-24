@@ -47,7 +47,7 @@ Meraki. Read the [full disclaimer](DISCLAIMER.md) before you install.
   recipe; on-screen keyboard), write a preset to a tag in the stock format, update a tag's recipe or roast date — never
   over another recipe by accident (hold REPLACE, then UNDO if you change your mind). Stock only reads tags.
 - **Brew by time:** the shot stops at a set time instead of a weight. Stock has no brew by time.
-- **Dial-in** *(unreleased, not yet verified on a machine)*: every shot is judged against a target time. The result says
+- **Dial-in** (checked on one Gen 2): every shot is judged against a target time. The result says
   what to change — *2 FINER* on the grinder, or a dose trim it makes itself — and asks SOUR · GOOD · BITTER; GOOD keeps
   that shot as the bean's target. Kept per preset ([how it decides](docs/dial-in.md)). Stock has nothing like it.
 - Starts wait for a cold boiler; stock starts anyway.
@@ -62,7 +62,7 @@ Meraki. Read the [full disclaimer](DISCLAIMER.md) before you install.
 - The display's passwordless root telnet is closed while Meraki+ runs, and opened from the screen
   for 15 min when you need it; stock leaves it open.
 
-**Still needs the stock UI:** more than one pre-heat time, Wi-Fi and time zone setup, languages other than English,
+**Still needs the stock UI:** more than one pre-heat time, time zone setup, languages other than English,
 Danish and German, and service functions (calibration, draining, firmware updates — left out on purpose).
 
 **Coming soon:** shot history and MQTT / Home Assistant ([design](docs/integrations.md)).
@@ -117,6 +117,8 @@ cold boot ([why](docs/power.md)).
 ```sh
 ./revert.sh --ip 192.168.1.50            # add --dry-run to preview, --purge to delete backups too
 ```
+
+Or on the display, without a computer: *SYSTEM → STOCK UI → REMOVE MERAKI+*. It deletes its backups and presets too.
 
 Settings you saved stay in effect in the stock UI; how to undo them: [docs/install.md](docs/install.md#remove-meraki-revert).
 

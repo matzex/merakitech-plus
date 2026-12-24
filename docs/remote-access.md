@@ -31,10 +31,11 @@ So the hole cannot be closed for good. A program that runs after boot can only s
 | **The installer finishes** | `tools/merakiplus.py install` leaves `/tmp/merakiplus_remote.close` behind. Meraki+ closes the window as soon as no session is connected. |
 | **CLOSE NOW** | Every telnet server is stopped at once, including any session in progress. |
 | **A new release starts, or Meraki+ is restarted** | The window is kept in `/tmp/merakiplus_remote`: the pid, the deadline and the 1-hour cap. An update that reloads into a new release, or a restart by the watchdog, keeps an open window open and a closed one closed. |
-| **Meraki+ stops being the UI** | On *SWITCH TO ORIGINAL NOW*, in run.sh mode, or on the watchdog's `kill -TERM`, Meraki+ starts the vendor's `telnetd -l sh` if none is running. The launcher does the same before it falls back to the stock UI. |
+| **Meraki+ stops being the UI** | On *SWITCH TO ORIGINAL NOW*, on *REMOVE MERAKI+*, in run.sh mode, or on the watchdog's `kill -TERM`, Meraki+ starts the vendor's `telnetd -l sh` if none is running. The launcher does the same before it falls back to the stock UI. |
 | **Read-only mode, a test root, or `MERAKIPLUS_NOREMOTE=1`** | Telnet is left alone. The row reads *AS STOCK* and cannot be opened. |
 
-Meraki+ only sends signals to processes whose command line is `telnetd …` or `busybox telnetd …`. Each event is written
+Remote access only sends signals to processes whose command line is `telnetd …` or `busybox telnetd …`. (The only other
+signal Meraki+ sends is a SIGTERM to its own gesture switcher in *REMOVE MERAKI+*.) Each event is written
 to the network log (`/tmp/merakiplus_net.log`) as a line starting with `REMOTE`.
 
 ### 2.1 The screen
@@ -71,7 +72,7 @@ the installer's own session is the last one.
 
 - **The stock UI.** Whenever the stock UI runs, telnet is open, exactly as without Meraki+. That covers:
   - every boot without `--persist`, before you start Meraki+ with the gesture;
-  - every boot after `./revert.sh`, *SWITCH TO ORIGINAL NOW* or *BOOT UI → STOCK*;
+  - every boot after `./revert.sh`, *REMOVE MERAKI+*, *SWITCH TO ORIGINAL NOW* or *BOOT UI → STOCK*;
   - the launcher's fallback to the stock UI.
 
   The hole is closed **while Meraki+ runs**. With `--persist` that is all the time, apart from the first seconds of a

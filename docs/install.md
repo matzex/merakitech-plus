@@ -129,6 +129,9 @@ to the backup), removes the gesture switcher, restores slot B's original program
 empty if it was empty), and resets the boot flag to what it was before Meraki+. It can be run as many
 times as you like.
 
+**Without a computer:** *SYSTEM › STOCK UI › REMOVE MERAKI+* on the display does the same as `--purge`, after asking twice
+([ui-guide.md §34](ui-guide.md)). Installing Meraki+ again needs a computer.
+
 **Settings:** changes you saved in Meraki+ are stored in `config.json` in the stock format and remain
 in effect in the original UI — that is intended. Meraki+ takes a backup before every change in
 `/new_customer/merakiplus/cfgbak/` (only deleted with `--purge`). `config.json.orig` is the file as it was before

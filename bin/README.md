@@ -2,7 +2,7 @@
 
 | File | What | Built from |
 |---|---|---|
-| `merakiplus` | **Meraki+ v6.29** device binary (static ARMv7, musl). Installed as `/new_customer/merakiplus/rel/<version>-<sha8>/demo_v9`. | `src/merakiplus.c` |
+| `merakiplus` | **Meraki+ v6.30** device binary (static ARMv7, musl). Installed as `/new_customer/merakiplus/rel/<version>-<sha8>/demo_v9`. | `src/merakiplus.c` |
 | `merakiplus_boot` | the launcher (static ARMv7, no UI/network/UART). Installed as `/new_customer/demo_v9`; starts the chosen release and rolls back (docs/ota-plan.md phase 1b) | `src/merakiplus_boot.c` |
 | `merakiplus_upd` | the on-device updater (static ARMv7: Ed25519/SHA-256 from the Zig standard library, TLS = BearSSL with the pinned roots of `keys/tls/`). Installed into each release directory; SYSTEM › UPDATES runs it (`check`, `install`). Never a daemon, no listening socket (docs/ota-plan.md phase 3) | `src/merakiplus_upd.c`, `src/merakiplus_upd_net.c`, `src/merakiplus_crypto.zig`, `third_party/bearssl/` |
 | `merakiplus_nfc` | CoffeeSense NFC tag reader (static ARMv7, musl). Installed into each release directory; the UI starts it while NFC TAGS is not OFF. Reads MIFARE Classic tags; writes the roast date record in block 1 (docs/nfc-plan.md §14) and, from v6.29, a preset in the stock format with read-back of every block and an undo store (docs/presets-spec.md §6), looks the payload key up at run time in the stock program on the machine (never shipped, docs/nfc-plan.md §6) | `src/merakiplus_nfc.c` |
@@ -19,6 +19,13 @@
 **No vendor firmware, libraries or scripts are included here or anywhere in this repository.**
 
 ## Provenance of the ARM binaries
+
+**v6.30 (2026-12-23, dial-in, Wi-Fi setup, manual pre-infusion, tare, German, screensaver, REMOVE MERAKI+):** `merakiplus`
+(`26929911…`), `merakiplus_upd` (more DNS servers to ask, `83f2c5e6…`), `merakiplus_sim_arm` and the two host SIM
+builds were rebuilt from the v6.30 source with the official zig 0.17.1 (cold cache). `merakiplus_boot`, `merakiplus_nfc`,
+`merakiplus_snd`, `switcher`, `tinj_hold`, `keyinj`, `grab_shim.so` and `audio/` are byte-identical to v6.29. A development
+build of this source (same code, version string V6.29) ran healthy on the maintainer's machine on 2026-12-23; what is not yet
+verified on a machine is in the [CHANGELOG](../CHANGELOG.md).
 
 **v6.29 (2026-12-16, PRESETS, weight/first drops/flow instead of ≈BAR, stop by time, V4.0.6 EXTRACTION, stock-update
 warning):** `merakiplus` (`d496ed5f…`), `merakiplus_nfc` (PRESETS: `wscan` / `write` / `undo`, `9e277bde…`),
@@ -58,17 +65,17 @@ the stock display UI; not yet verified on a machine, and not yet confirmed for G
 
 | File | md5 (this repo) | Built with |
 |---|---|---|
-| `merakiplus` (V6.29) | `d496ed5f1d679ff2be824b055ed2b0d9` | `./build.sh` → `build/merakiplus` |
-| `merakiplus_sim_arm` (V6.29) | `2fe6ea69d0c8f2a4a8e7f47c2778b839` | `./build.sh` → `build/merakiplus_sim_arm` |
+| `merakiplus` (V6.30) | `269299114c0953aaa5fabaa79780b473` | `./build.sh` → `build/merakiplus` |
+| `merakiplus_sim_arm` (V6.30) | `48bd76469b9cc5b35389c5eee3a3600a` | `./build.sh` → `build/merakiplus_sim_arm` |
 | `merakiplus_boot` (launcher 2) | `b7d5eba2acc42a5b974419d8fe349f49` | `./build.sh` → `build/merakiplus_boot` |
 | `merakiplus_snd` (V6.18.1) | `a7659c176b8ef78385b0b612a69e81ca` | `./build.sh` → `build/merakiplus_snd` |
 | `switcher` | `e02a463c16278545c04b8e4022b8369f` | `./build.sh` → `build/switcher` |
 | `tinj_hold` | `e9806fb92e9b8a7e506a34639173c648` | `./build.sh` → `build/tinj_hold` |
 | `keyinj` | `a0cbd4bc2a670abe0e250ec34a193843` | `./build.sh` → `build/keyinj` |
-| `merakiplus_upd` (V6.27; new in v6.26, OTA phase 3) | `8fa18c3f6d7fa39bc2f08968d53d7350` | `./build.sh` → `build/merakiplus_upd` |
+| `merakiplus_upd` (V6.30; new in v6.26, OTA phase 3) | `83f2c5e6a4f285cb0a1b973a976c5f54` | `./build.sh` → `build/merakiplus_upd` |
 | `merakiplus_nfc` (v6.29: PRESETS writes; new in v6.26, CoffeeSense tags) | `9e277bde61eebd5656b697a0e273f229` | `./build.sh` → `build/merakiplus_nfc` |
-| `merakiplus_sim-linux-x86_64` (V6.29) | `27ed79a4ec7ad2d2c7a8ba13671ebbe6` | `zig cc -target x86_64-linux-musl -DMERAKIPLUS_SIM -O2 -static -s src/merakiplus.c -lm` |
-| `merakiplus_sim-macos-arm64` (V6.29) | `697c284abc30deb3fe0b8e1f9a6af01e` | `zig cc -DMERAKIPLUS_SIM -O2 -s src/merakiplus.c -lm` (Mach-O builds are not bit-reproducible) |
+| `merakiplus_sim-linux-x86_64` (V6.30) | `96327dd1c50e433dacfceb965c2d612f` | `zig cc -target x86_64-linux-musl -DMERAKIPLUS_SIM -O2 -static -s src/merakiplus.c -lm` |
+| `merakiplus_sim-macos-arm64` (V6.30) | `87b88022405810b45c1b06b872c1e41d` | `zig cc -DMERAKIPLUS_SIM -O2 -s src/merakiplus.c -lm` (Mach-O builds are not bit-reproducible) |
 
 The ARM builds above are reproducible: running `./build.sh` on the same sources with the **official**
 zig 0.17.1 release (the ziglang.org tarball CI installs) gives the same md5 on macOS and Linux,

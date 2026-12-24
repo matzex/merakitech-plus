@@ -1,0 +1,188 @@
+{
+  "name": "remove_merakiplus",
+  "description": "SYSTEM › STOCK UI › REMOVE MERAKI+ (issue #52), by taps: the first question, CANCEL changes nothing; again, CONTINUE, the second question, a tap on REMOVE NOW within a second does nothing, a later one removes: demo.sh, slot B and the boot flag are as before the install and /new_customer/merakiplus is gone. MERAKIPLUS_SWITCH_DRY=1: the files are the sandbox's, no process is started, the UI returns after the goodbye screen.",
+  "duration_s": 17,
+  "boot_flag_initial": true,
+  "sandbox_files": {
+    "customer/demo.sh": "#!/bin/sh\nMOUNT_SUCCESS=1\n[ -x /new_customer/merakiplus/boot/switcher ] && { [ -f /new_customer/merakiplus/boot/grab_shim.so ] && export LD_PRELOAD=/new_customer/merakiplus/boot/grab_shim.so${LD_PRELOAD:+:$LD_PRELOAD}; /new_customer/merakiplus/boot/switcher & }\nif [ \"$MOUNT_SUCCESS\" -eq 1 ] && [ -f /customer/new ]; then\n    cd /new_customer && ./demo_v9 &\nelse\n    cd /customer && ./demo_v9 &\nfi\n",
+    "new_customer/merakiplus/boot/demo.sh.bak": "#!/bin/sh\nMOUNT_SUCCESS=1\nif [ \"$MOUNT_SUCCESS\" -eq 1 ] && [ -f /customer/new ]; then\n    cd /new_customer && ./demo_v9 &\nelse\n    cd /customer && ./demo_v9 &\nfi\n",
+    "new_customer/merakiplus/boot/demo_v9.vendor": "ELF the program slot B had before\n",
+    "new_customer/merakiplus/boot/merakiplus.state": "format=1\norig_flag=0\norig_b=vendor\n",
+    "new_customer/merakiplus/boot/switcher": "x\n",
+    "new_customer/merakiplus/rel/6.30-abc/demo_v9": "x\n",
+    "new_customer/.demo_v9.launcher": "x\n"
+  },
+  "events": [
+    {
+      "t": 1.5,
+      "target": "ui",
+      "cmd": "page",
+      "name": "remove"
+    },
+    {
+      "t": 2.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "ask"
+    },
+    {
+      "t": 3,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "cancel",
+      "ms": 90
+    },
+    {
+      "t": 4,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "cancelled"
+    },
+    {
+      "t": 4.5,
+      "target": "ui",
+      "cmd": "page",
+      "name": "remove"
+    },
+    {
+      "t": 5.5,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 6.0,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 7.2,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "ask_again"
+    },
+    {
+      "t": 8,
+      "target": "ui",
+      "cmd": "touch",
+      "layout": "save",
+      "ms": 90
+    },
+    {
+      "t": 8.5,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "goodbye"
+    },
+    {
+      "t": 12,
+      "target": "runner",
+      "op": "snapshot",
+      "label": "back"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t0": 2,
+      "t1": 2.9,
+      "equals": "remove"
+    },
+    {
+      "kind": "state",
+      "path": "shown.locked",
+      "t0": 2,
+      "t1": 2.9,
+      "equals": false,
+      "mode": "all"
+    },
+    {
+      "kind": "state",
+      "path": "shown.hero",
+      "t0": 2,
+      "t1": 2.9,
+      "equals": "ORIGINAL"
+    },
+    {
+      "kind": "view",
+      "t": 3.8,
+      "window": 0.4,
+      "value": "main"
+    },
+    {
+      "kind": "flag",
+      "t": 7.5,
+      "exists": true
+    },
+    {
+      "kind": "state",
+      "path": "shown.x",
+      "t0": 6.3,
+      "t1": 7.8,
+      "equals": "remove_confirm",
+      "mode": "all"
+    },
+    {
+      "kind": "state",
+      "path": "shown.title",
+      "t0": 6.3,
+      "t1": 7.8,
+      "equals": "REMOVE MERAKI+?"
+    },
+    {
+      "kind": "view",
+      "t": 8.6,
+      "window": 0.5,
+      "value": "bye"
+    },
+    {
+      "kind": "view",
+      "t": 11,
+      "window": 1,
+      "value": "main"
+    },
+    {
+      "kind": "flag",
+      "t": 10,
+      "exists": false
+    },
+    {
+      "kind": "file",
+      "path": "customer/demo.sh",
+      "text": "#!/bin/sh\nMOUNT_SUCCESS=1\nif [ \"$MOUNT_SUCCESS\" -eq 1 ] && [ -f /customer/new ]; then\n    cd /new_customer && ./demo_v9 &\nelse\n    cd /customer && ./demo_v9 &\nfi\n"
+    },
+    {
+      "kind": "file",
+      "path": "new_customer/demo_v9",
+      "text": "ELF the program slot B had before\n"
+    },
+    {
+      "kind": "file",
+      "path": "new_customer/merakiplus",
+      "exists": false
+    },
+    {
+      "kind": "file",
+      "path": "new_customer/.demo_v9.launcher",
+      "exists": false
+    },
+    {
+      "kind": "file",
+      "path": "customer/.demo.sh.tmp",
+      "exists": false
+    },
+    {
+      "kind": "file",
+      "path": "new_customer/.demo_v9.tmp",
+      "exists": false
+    },
+    {
+      "kind": "file",
+      "path": "customer/config.json"
+    }
+  ]
+}
